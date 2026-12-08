@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { supabaseAdmin } from '../config/supabase.js';
 import { successResponse, errorResponse } from '../utils/apiResponse.js';
+import { isDodDirectorate, isDodMinistry, normalizePersonKey } from '../constants/dodScope.js';
 
 export const createUserSchema = z.object({
   full_name: z.string().trim().min(2),
@@ -38,10 +39,32 @@ export const listUsers = async (req, res, next) => {
   try {
     const { data, error } = await supabaseAdmin
       .from('profiles')
-      .select('*, user_assignments(id, role, directorate_id, ministry_id, is_active, directorates(name), ministries(name))')
+      .select(
+        '*, user_assignments(id, role, directorate_id, ministry_id, is_active, directorates(id, code, name), ministries(id, code, name))'
+      )
       .order('full_name');
     if (error) throw error;
-    return successResponse(res, 'Daftar pengguna berhasil diambil', data || []);
+
+    const seen = new Set();
+    const scoped = (data || [])
+      .filter((u) => {
+        const assigns = u.user_assignments || [];
+        if (assigns.length === 0) return false;
+        return assigns.some(
+          (a) =>
+            isDodMinistry(a.ministries) ||
+            isDodDirectorate(a.directorates) ||
+            ['ADMIN', 'KD'].includes(a.role)
+        );
+      })
+      .filter((u) => {
+        const key = normalizePersonKey(u.full_name);
+        if (seen.has(key)) return false;
+        seen.add(key);
+        return true;
+      });
+
+    return successResponse(res, 'Daftar pengguna berhasil diambil', scoped);
   } catch (err) {
     return next(err);
   }

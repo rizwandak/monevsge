@@ -1,5 +1,6 @@
 import { supabaseAdmin } from '../config/supabase.js';
 import { successResponse } from '../utils/apiResponse.js';
+import { isDodMinistry, normalizeText } from '../constants/dodScope.js';
 
 export const getLeaderboard = async (req, res, next) => {
   try {
@@ -11,8 +12,18 @@ export const getLeaderboard = async (req, res, next) => {
 
     if (error) throw error;
 
-    const eligible = (data || []).filter((r) => r.is_eligible_for_ranking && r.final_kpi_score != null);
-    const incomplete = (data || []).filter((r) => !r.is_eligible_for_ranking || r.final_kpi_score == null);
+    const seen = new Set();
+    const dodRows = (data || [])
+      .filter((r) => isDodMinistry(r.ministries))
+      .filter((r) => {
+        const key = normalizeText(r.ministries?.name || r.ministry_id);
+        if (seen.has(key)) return false;
+        seen.add(key);
+        return true;
+      });
+
+    const eligible = dodRows.filter((r) => r.is_eligible_for_ranking && r.final_kpi_score != null);
+    const incomplete = dodRows.filter((r) => !r.is_eligible_for_ranking || r.final_kpi_score == null);
 
     return successResponse(res, 'Leaderboard KPI berhasil diambil', {
       best_ministry: eligible[0] || null,

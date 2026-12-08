@@ -6,8 +6,12 @@ export default function RoleRoute({ allowedRoles = [] }) {
 
   if (loading) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-slate-50 text-sm text-slate-500">
-        Memeriksa hak akses...
+      <div
+        role="status"
+        aria-live="polite"
+        className="min-h-screen flex items-center justify-center bg-[#F6F7F4] text-sm font-medium text-[#43524A]"
+      >
+        Memeriksa hak akses pengguna...
       </div>
     );
   }

@@ -29,8 +29,12 @@ export default function AuthCallbackPage() {
   }, [session, registered, assignments, activeRole, loading, navigate]);
 
   return (
-    <div className="bg-white border border-slate-200 rounded-xl shadow-sm p-8 text-center">
-      <p className="text-sm text-slate-600">Memverifikasi akun Google UB Anda...</p>
+    <div
+      role="status"
+      aria-live="polite"
+      className="max-w-md mx-auto bg-white border border-[#D2DBD5] rounded-2xl p-8 text-center"
+    >
+      <p className="text-sm font-medium text-[#43524A]">Memverifikasi sesi akses Anda...</p>
     </div>
   );
 }

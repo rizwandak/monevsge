@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { supabaseAdmin } from '../config/supabase.js';
 import { successResponse, errorResponse } from '../utils/apiResponse.js';
+import { isDodMinistry, normalizeText, resolveDodIds } from '../constants/dodScope.js';
 
 export const scoreSchema = z.object({
   final_score: z.number().min(0).max(100),
@@ -26,10 +27,21 @@ export const getResults = async (req, res, next) => {
   try {
     const { data, error } = await supabaseAdmin
       .from('kpi_results')
-      .select('*, ministries(id, name, directorates(id, name))')
+      .select('*, ministries(id, code, name, directorates(id, code, name))')
       .order('final_kpi_score', { ascending: false, nullsFirst: false });
     if (error) throw error;
-    return successResponse(res, 'Hasil KPI berhasil diambil', data || []);
+
+    const seen = new Set();
+    const scoped = (data || [])
+      .filter((r) => isDodMinistry(r.ministries))
+      .filter((r) => {
+        const key = normalizeText(r.ministries?.name || r.ministry_id);
+        if (seen.has(key)) return false;
+        seen.add(key);
+        return true;
+      });
+
+    return successResponse(res, 'Hasil KPI berhasil diambil', scoped);
   } catch (err) {
     return next(err);
   }
@@ -38,6 +50,11 @@ export const getResults = async (req, res, next) => {
 export const submitDirectorAssessment = async (req, res, next) => {
   try {
     const { ministryId } = req.params;
+    const dod = await resolveDodIds(supabaseAdmin);
+    if (!dod.ministryIds.includes(ministryId)) {
+      return errorResponse(res, 'Ministry berada di luar Directorate of Development', [], 403);
+    }
+
     const { final_score, adjustment_reason, lock } = req.body;
 
     const { data, error } = await supabaseAdmin
@@ -68,6 +85,11 @@ export const submitDirectorAssessment = async (req, res, next) => {
 export const submitKdAssessment = async (req, res, next) => {
   try {
     const { ministryId } = req.params;
+    const dod = await resolveDodIds(supabaseAdmin);
+    if (!dod.ministryIds.includes(ministryId)) {
+      return errorResponse(res, 'Ministry berada di luar Directorate of Development', [], 403);
+    }
+
     const { final_score, adjustment_reason, lock } = req.body;
 
     const { data, error } = await supabaseAdmin

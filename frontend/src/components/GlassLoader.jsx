@@ -1,20 +1,12 @@
 export default function GlassLoader({ label = 'Memuat data...' }) {
   return (
-    <div className="flex items-center justify-center py-12 px-4 animate-page-in">
-      <div className="liquid-glass rounded-3xl px-8 py-7 flex flex-col items-center gap-4 text-center max-w-xs w-full">
-        <div className="relative w-14 h-14 flex items-center justify-center">
-          <div className="absolute inset-0 rounded-full border-2 border-emerald-500/20 border-t-emerald-600 border-r-amber-400 animate-spin" />
-          <img
-            src="/logo/kabinet-bumi-cakrawala.png"
-            alt="Loading"
-            className="w-8 h-8 object-contain animate-pulse"
-          />
-        </div>
-        <div>
-          <p className="text-sm font-semibold text-slate-800">{label}</p>
-          <p className="text-[11px] text-slate-500 mt-0.5">Kabinet Bumi Cakrawala 2026</p>
-        </div>
-      </div>
+    <div
+      role="status"
+      aria-live="polite"
+      className="bg-white border border-[#D2DBD5] rounded-2xl p-8 text-center space-y-3"
+    >
+      <div className="w-6 h-6 mx-auto rounded-full border-2 border-[#D2DBD5] border-t-[#0B4F3A] animate-spin motion-reduce:animate-none" />
+      <p className="text-sm font-medium text-[#43524A]">{label}</p>
     </div>
   );
 }

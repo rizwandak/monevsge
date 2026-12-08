@@ -15,7 +15,7 @@ BEGIN
 
       -- HUMAN CAPITAL MINISTRY
       ('Muhammad Abdillah', '245150401111015'),
-      ('Faradilla Aurellia Lianto', '245150407111055'),
+      ('Faradila Aurelia Lianto', '245150407111055'),
       ('Rafi Ibnushaleh', '245150301111012'),
       ('Naura Arni Paramita', '255150600111011'),
       ('Viona Putri Maghfiroh', '255150401111050'),

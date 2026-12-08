@@ -1,35 +1,100 @@
 import { Link } from 'react-router-dom';
-import { Building2, Layers, Shield, ArrowUpRight } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
 import { getMinistryLogo } from '../../constants/ministryLogos';
+import DirectorResponsesSection from '../../components/DirectorResponsesSection';
 
 const QUICK_ACTIONS = {
   C_LEVEL: [
-    { label: 'Evaluasi Proker (SC)', desc: 'Isi atau lanjutkan draft evaluasi proker ministry Anda', to: '/c-level/evaluations/programs' },
-    { label: 'Evaluasi Staff', desc: 'Isi formulir evaluasi Staff', to: '/c-level/evaluations/hr' },
+    {
+      index: '01',
+      label: 'Evaluasi Program Kerja (SC)',
+      desc: 'Isi atau lanjutkan draft evaluasi program kerja pada kementerian Anda.',
+      to: '/c-level/evaluations/programs',
+    },
+    {
+      index: '02',
+      label: 'Evaluasi Kinerja Staff',
+      desc: 'Berikan penilaian dan apresiasi anggota Staff pada kementerian Anda.',
+      to: '/c-level/evaluations/hr',
+    },
   ],
   STAFF: [
-    { label: 'Evaluasi C-Level', desc: 'Isi formulir evaluasi C-Level', to: '/staff/evaluations/hr' },
+    {
+      index: '01',
+      label: 'Evaluasi Kinerja C-Level',
+      desc: 'Isi formulir evaluasi dan umpan balik untuk jajaran C-Level kementerian Anda.',
+      to: '/staff/evaluations/hr',
+    },
   ],
   KAPEL: [
-    { label: 'Evaluasi Proker (OC)', desc: 'Isi evaluasi program kerja sebagai OC', to: '/oc/evaluations/programs' },
+    {
+      index: '01',
+      label: 'Evaluasi Program Kerja (OC)',
+      desc: 'Laporkan realisasi target, koordinasi, dan refleksi pelaksanaan proker.',
+      to: '/oc/evaluations/programs',
+    },
   ],
   WAKAPEL: [
-    { label: 'Evaluasi Proker (OC)', desc: 'Isi evaluasi program kerja sebagai OC', to: '/oc/evaluations/programs' },
+    {
+      index: '01',
+      label: 'Evaluasi Program Kerja (OC)',
+      desc: 'Laporkan realisasi target, koordinasi, dan refleksi pelaksanaan proker.',
+      to: '/oc/evaluations/programs',
+    },
   ],
   DIRECTOR: [
-    { label: 'Manajemen Proker', desc: 'Kelola proker & PIC di Directorate Anda', to: '/director/programs' },
-    { label: 'Evaluasi Proker', desc: 'Tinjau hasil evaluasi SC & OC', to: '/director/evaluations/programs' },
-    { label: 'KPI Assessment', desc: 'Berikan penilaian KPI Director (75%)', to: '/director/kpi' },
-    { label: 'Leaderboard', desc: 'Lihat peringkat Ministry & Best Ministry', to: '/director/leaderboard' },
+    {
+      index: '01',
+      label: 'Manajemen Program Kerja',
+      desc: 'Kelola daftar proker Human Capital, Talent Growth, dan Creative Enterprise.',
+      to: '/director/programs',
+    },
+    {
+      index: '02',
+      label: 'Tinjau Evaluasi Proker',
+      desc: 'Periksa kelengkapan pengisian evaluasi SC dan OC tiap program kerja.',
+      to: '/director/evaluations/programs',
+    },
+    {
+      index: '03',
+      label: 'Penilaian KPI Director (75%)',
+      desc: 'Input skor KPI Director untuk setiap kementerian di Directorate of Development.',
+      to: '/director/kpi',
+    },
+    {
+      index: '04',
+      label: 'Peringkat KPI Kementerian',
+      desc: 'Pantau klasemen KPI Final dan status kelengkapan nilai kementerian.',
+      to: '/director/leaderboard',
+    },
   ],
   KD: [
-    { label: 'Penilaian KD', desc: 'Berikan penilaian KD (25%) untuk setiap Ministry', to: '/kd/assessments' },
-    { label: 'Leaderboard', desc: 'Lihat hasil & peringkat KPI Final', to: '/kd/results' },
+    {
+      index: '01',
+      label: 'Penilaian KD (25%)',
+      desc: 'Berikan skor komponen KD untuk kementerian pada Directorate of Development.',
+      to: '/kd/assessments',
+    },
+    {
+      index: '02',
+      label: 'Peringkat KPI Kementerian',
+      desc: 'Lihat hasil akhir kalkulasi KPI kementerian.',
+      to: '/kd/results',
+    },
   ],
   ADMIN: [
-    { label: 'Manajemen Pengguna', desc: 'Kelola akun & penugasan role pengguna', to: '/admin/users' },
-    { label: 'Manajemen Proker', desc: 'Kelola seluruh program kerja kabinet', to: '/admin/programs' },
+    {
+      index: '01',
+      label: 'Manajemen Pengguna',
+      desc: 'Kelola profil pengguna dan penugasan peran pada Directorate of Development.',
+      to: '/admin/users',
+    },
+    {
+      index: '02',
+      label: 'Manajemen Program Kerja',
+      desc: 'Kelola daftar program kerja pada tiga kementerian Directorate of Development.',
+      to: '/admin/programs',
+    },
   ],
 };
 
@@ -37,100 +102,89 @@ export default function RoleDashboardPage({ roleTitle }) {
   const { profile, activeRole, assignments } = useAuth();
   const activeAssignment = assignments.find((a) => a.role === activeRole);
   const actions = QUICK_ACTIONS[activeRole] || [];
+  const ministryName = activeAssignment?.ministries?.name || null;
+  const ministryLogo = getMinistryLogo(ministryName);
+  const showDirectorLedger = activeRole === 'DIRECTOR' || activeRole === 'ADMIN';
 
   return (
-    <div className="space-y-5">
-      {/* Hero Banner Liquid Glass */}
-      <div className="liquid-glass-emerald text-white rounded-3xl p-6 md:p-8 overflow-hidden">
-        <div className="pointer-events-none absolute -top-12 -right-12 w-48 h-48 rounded-full bg-amber-300/20 blur-2xl" />
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-6 relative z-10">
-          <div className="space-y-2">
-            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-400/20 border border-amber-300/30 text-amber-200 text-xs font-semibold">
-              <span className="w-1.5 h-1.5 rounded-full bg-amber-300" />
-              {roleTitle || activeRole}
-            </span>
-            <h2 className="text-2xl font-bold tracking-tight">
-              Selamat datang, {profile?.full_name || 'Pengguna'}
-            </h2>
-            <p className="text-sm text-emerald-100 max-w-2xl">
-              Sistem Evaluasi Tahunan BEM FILKOM UB 2026 — Kabinet Bumi Cakrawala
-            </p>
+    <div className="space-y-6">
+      {/* Header Identitas Sesi */}
+      <section className="bg-white border border-[#D2DBD5] rounded-2xl p-6 sm:p-7 flex flex-col md:flex-row md:items-center justify-between gap-5">
+        <div className="space-y-1.5">
+          <div className="text-xs font-bold text-[#0B4F3A]">
+            {roleTitle || activeRole} · Directorate of Development
           </div>
-          <img
-            src="/logo/kabinet-bumi-cakrawala.png"
-            alt="Kabinet Bumi Cakrawala"
-            className="w-16 h-16 object-contain bg-white/95 rounded-2xl p-2 shadow-sm shrink-0"
-          />
-        </div>
-      </div>
-
-      {/* Info Cards */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
-        <div className="liquid-glass rounded-2xl p-5 flex items-center gap-4">
-          <div className="w-11 h-11 rounded-xl bg-emerald-100 text-emerald-700 flex items-center justify-center shrink-0">
-            <Shield className="w-5 h-5" />
-          </div>
-          <div className="min-w-0">
-            <div className="text-[11px] font-bold uppercase tracking-wider text-slate-600">Role Aktif</div>
-            <div className="text-sm font-bold text-slate-900 truncate mt-0.5">{roleTitle || activeRole}</div>
-          </div>
+          <h1 className="heading-fluid-xl font-bold text-[#111915]">
+            {profile?.full_name || 'Pengguna'}
+          </h1>
+          <p className="text-sm text-[#43524A]">
+            {ministryName
+              ? `Unit penugasan aktif: Kementerian ${ministryName}, Kabinet Bumi Cakrawala 2026.`
+              : 'Cakupan kerja: Human Capital, Talent Growth, dan Creative Enterprise.'}
+          </p>
         </div>
 
-        <div className="liquid-glass rounded-2xl p-5 flex items-center gap-4">
-          {getMinistryLogo(activeAssignment?.ministries?.name) ? (
+        <div className="flex items-center gap-3 bg-[#FAFBF9] border border-[#D2DBD5] rounded-[10px] px-4 py-3 shrink-0 self-start md:self-center">
+          {ministryLogo ? (
             <img
-              src={getMinistryLogo(activeAssignment?.ministries?.name)}
-              alt={activeAssignment?.ministries?.name}
-              className="w-11 h-11 rounded-xl bg-white/90 p-1.5 object-contain shrink-0"
+              src={ministryLogo}
+              alt={`Logo ${ministryName}`}
+              width="40"
+              height="40"
+              className="w-10 h-10 object-contain rounded-md bg-white p-1 border border-[#D2DBD5]"
             />
           ) : (
-            <div className="w-11 h-11 rounded-xl bg-amber-100 text-amber-700 flex items-center justify-center shrink-0">
-              <Layers className="w-5 h-5" />
-            </div>
+            <img
+              src="/logo/kabinet-bumi-cakrawala.png"
+              alt="Logo Kabinet Bumi Cakrawala"
+              width="40"
+              height="40"
+              className="w-10 h-10 object-contain rounded-md bg-white p-1 border border-[#D2DBD5]"
+            />
           )}
-          <div className="min-w-0">
-            <div className="text-[11px] font-bold uppercase tracking-wider text-slate-600">Ministry / Bureau</div>
-            <div className="text-sm font-bold text-slate-900 truncate mt-0.5">
-              {activeAssignment?.ministries?.name || 'Tingkat Organisasi'}
+          <div>
+            <div className="text-[11px] font-semibold text-[#526058]">Unit Organisasi</div>
+            <div className="text-sm font-bold text-[#111915]">
+              {ministryName || 'Directorate of Development'}
             </div>
           </div>
         </div>
+      </section>
 
-        <div className="liquid-glass rounded-2xl p-5 flex items-center gap-4">
-          <div className="w-11 h-11 rounded-xl bg-emerald-100 text-emerald-700 flex items-center justify-center shrink-0">
-            <Building2 className="w-5 h-5" />
-          </div>
-          <div className="min-w-0">
-            <div className="text-[11px] font-bold uppercase tracking-wider text-slate-600">Directorate</div>
-            <div className="text-sm font-bold text-slate-900 truncate mt-0.5">
-              {activeAssignment?.directorates?.name || activeAssignment?.ministries?.directorates?.name || 'BEM FILKOM UB'}
-            </div>
-          </div>
-        </div>
-      </div>
+      {/* Tabel Rekap Jawaban C-Level & Staff Khusus Director / Admin */}
+      {showDirectorLedger && <DirectorResponsesSection />}
 
-      {/* Quick Actions */}
+      {/* Modul Navigasi Tugas */}
       {actions.length > 0 && (
-        <div className="space-y-3 pt-1">
-          <h3 className="text-xs font-bold uppercase tracking-wider text-white/90 px-1">Akses Cepat</h3>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+        <section aria-labelledby="modul-tugas-heading" className="space-y-3">
+          <h2 id="modul-tugas-heading" className="text-sm font-bold text-[#43524A]">
+            {showDirectorLedger ? 'Modul Pengelolaan Lainnya' : 'Tugas Evaluasi Anda'}
+          </h2>
+          <div
+            className={`grid grid-cols-1 ${
+              actions.length === 1 ? 'md:grid-cols-1' : 'md:grid-cols-2'
+            } gap-4`}
+          >
             {actions.map((act) => (
               <Link
                 key={act.to}
                 to={act.to}
-                className="group liquid-glass hover:scale-[1.01] rounded-2xl p-5 transition flex items-start justify-between gap-4"
+                className="min-h-20 bg-white border border-[#708077] hover:border-[#0B4F3A] hover:bg-[#E3EFEA]/45 rounded-2xl p-5 transition flex flex-col justify-between gap-2"
               >
-                <div>
-                  <div className="text-sm font-bold text-slate-900 group-hover:text-emerald-700 transition">
-                    {act.label}
+                <div className="flex items-baseline justify-between gap-3">
+                  <div className="flex items-baseline gap-2.5">
+                    <span className="tabular-nums text-xs font-bold text-[#8A3C06]">
+                      {act.index}
+                    </span>
+                    <span className="text-base font-bold text-[#111915]">{act.label}</span>
                   </div>
-                  <div className="text-xs text-slate-700 mt-1">{act.desc}</div>
+                  <span className="text-xs font-semibold text-[#0B4F3A] shrink-0">Buka Modul</span>
                 </div>
-                <ArrowUpRight className="w-4 h-4 text-slate-600 group-hover:text-emerald-700 shrink-0 mt-0.5" />
+                <p className="text-xs sm:text-sm text-[#43524A] leading-relaxed">{act.desc}</p>
               </Link>
             ))}
           </div>
-        </div>
+        </section>
       )}
     </div>
   );

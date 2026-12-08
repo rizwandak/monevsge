@@ -1,6 +1,7 @@
 import { createContext, useContext, useEffect, useState, useCallback } from 'react';
 import { supabase } from '../utils/supabaseClient';
 import { authService } from '../services/authService';
+import { dedupeAssignments } from '../utils/dodScope';
 
 const AuthContext = createContext(null);
 
@@ -30,12 +31,16 @@ export const AuthProvider = ({ children }) => {
     try {
       const res = await authService.getMe();
       const data = res.data;
+      const cleanAssignments = dedupeAssignments(data.assignments || []);
       setRegistered(Boolean(data.registered));
       setProfile(data.profile || null);
-      setAssignments(data.assignments || []);
+      setAssignments(cleanAssignments);
 
-      if (data.registered && data.assignments?.length === 1) {
-        const onlyRole = data.assignments[0].role;
+      const savedRole = localStorage.getItem('active_role');
+      const hasSavedRole = savedRole && cleanAssignments.some((a) => a.role === savedRole);
+
+      if (data.registered && !hasSavedRole && cleanAssignments.length === 1) {
+        const onlyRole = cleanAssignments[0].role;
         localStorage.setItem('active_role', onlyRole);
         setActiveRoleState(onlyRole);
       }
@@ -60,18 +65,36 @@ export const AuthProvider = ({ children }) => {
   const signInWithName = async (fullName, extra = {}) => {
     const res = await authService.loginByName(fullName, extra);
     const data = res.data;
+    const cleanAssignments = dedupeAssignments(data.assignments || []);
+
     localStorage.setItem('profile_id', data.profile.id);
     setSession({ profile_id: data.profile.id });
     setRegistered(true);
     setProfile(data.profile);
-    setAssignments(data.assignments || []);
+    setAssignments(cleanAssignments);
 
-    if (data.assignments?.length === 1) {
-      const onlyRole = data.assignments[0].role;
+    const requestedRole = extra.role;
+    const matchedRequested =
+      requestedRole &&
+      cleanAssignments.find(
+        (a) =>
+          a.role === requestedRole ||
+          (requestedRole === 'KAPEL' && (a.role === 'KAPEL' || a.role === 'WAKAPEL'))
+      );
+
+    if (matchedRequested) {
+      localStorage.setItem('active_role', matchedRequested.role);
+      setActiveRoleState(matchedRequested.role);
+      return ROLE_DASHBOARD_MAP[matchedRequested.role] || '/select-role';
+    }
+
+    if (cleanAssignments.length === 1) {
+      const onlyRole = cleanAssignments[0].role;
       localStorage.setItem('active_role', onlyRole);
       setActiveRoleState(onlyRole);
       return ROLE_DASHBOARD_MAP[onlyRole] || '/select-role';
     }
+
     return '/select-role';
   };
 
@@ -86,7 +109,7 @@ export const AuthProvider = ({ children }) => {
     try {
       await authService.logout();
     } catch {
-      // ignore backend logout error
+      // Abaikan kegagalan logout jaringan agar sesi lokal tetap bersih
     }
     if (supabase) {
       await supabase.auth.signOut().catch(() => {});

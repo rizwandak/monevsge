@@ -1,9 +1,10 @@
 import { z } from 'zod';
 import { supabaseAdmin } from '../config/supabase.js';
 import { successResponse, errorResponse } from '../utils/apiResponse.js';
+import { isDodMinistry, normalizePersonKey, normalizeText, resolveDodIds } from '../constants/dodScope.js';
 
 export const createProgramSchema = z.object({
-  directorate_id: z.string().uuid(),
+  directorate_id: z.string().uuid().optional().nullable(),
   ministry_id: z.string().uuid(),
   name: z.string().trim().min(2),
   description: z.string().optional().nullable(),
@@ -39,13 +40,13 @@ export const indicatorSchema = z.object({
   sort_order: z.number().int().default(0),
 });
 
-const getDirectorDirectorateIds = (req) =>
-  (req.assignments || []).filter((a) => a.role === 'DIRECTOR' && a.directorate_id).map((a) => a.directorate_id);
-
-const isAdmin = (req) => (req.assignments || []).some((a) => a.role === 'ADMIN');
-
 export const listPrograms = async (req, res, next) => {
   try {
+    const dod = await resolveDodIds(supabaseAdmin);
+    if (dod.ministryIds.length === 0) {
+      return successResponse(res, 'Daftar proker berhasil diambil', []);
+    }
+
     let query = supabaseAdmin
       .from('programs')
       .select(`
@@ -55,28 +56,35 @@ export const listPrograms = async (req, res, next) => {
         program_committee_members(id, member_name, email, role_title, is_confirmed),
         evaluation_submissions(id, evaluation_type, status, submitted_at)
       `)
+      .in('ministry_id', dod.ministryIds)
       .order('name');
 
-    if (req.query.directorate_id) query = query.eq('directorate_id', req.query.directorate_id);
     if (req.query.ministry_id) query = query.eq('ministry_id', req.query.ministry_id);
-
-    // Scope filtering untuk non-Admin
-    if (!isAdmin(req)) {
-      const directorDirs = getDirectorDirectorateIds(req);
-      const cLevelMinistries = (req.assignments || [])
-        .filter((a) => a.role === 'C_LEVEL' && a.ministry_id)
-        .map((a) => a.ministry_id);
-
-      if (directorDirs.length > 0) {
-        query = query.in('directorate_id', directorDirs);
-      } else if (cLevelMinistries.length > 0) {
-        query = query.in('ministry_id', cLevelMinistries);
-      }
-    }
 
     const { data, error } = await query;
     if (error) throw error;
-    return successResponse(res, 'Daftar proker berhasil diambil', data || []);
+
+    const seen = new Set();
+    const scoped = (data || [])
+      .filter((p) => isDodMinistry(p.ministries))
+      .filter((p) => {
+        const key = `${p.ministry_id}:${normalizeText(p.name)}`;
+        if (seen.has(key)) return false;
+        seen.add(key);
+        return true;
+      })
+      .map((p) => {
+        const seenOc = new Set();
+        const dedupedOc = (p.program_committee_members || []).filter((oc) => {
+          const k = `${oc.role_title}:${normalizePersonKey(oc.member_name)}`;
+          if (seenOc.has(k)) return false;
+          seenOc.add(k);
+          return true;
+        });
+        return { ...p, program_committee_members: dedupedOc };
+      });
+
+    return successResponse(res, 'Daftar proker berhasil diambil', scoped);
   } catch (err) {
     return next(err);
   }
@@ -99,7 +107,9 @@ export const getProgramById = async (req, res, next) => {
       .maybeSingle();
 
     if (error) throw error;
-    if (!data) return errorResponse(res, 'Proker tidak ditemukan', [], 404);
+    if (!data || !isDodMinistry(data.ministries)) {
+      return errorResponse(res, 'Proker tidak ditemukan pada Directorate of Development', [], 404);
+    }
     return successResponse(res, 'Detail proker berhasil diambil', data);
   } catch (err) {
     return next(err);
@@ -108,16 +118,26 @@ export const getProgramById = async (req, res, next) => {
 
 export const createProgram = async (req, res, next) => {
   try {
-    if (!isAdmin(req)) {
-      const directorDirs = getDirectorDirectorateIds(req);
-      if (!directorDirs.includes(req.body.directorate_id)) {
-        return errorResponse(res, 'Anda hanya dapat menambah proker pada Directorate Anda', [], 403);
-      }
+    const dod = await resolveDodIds(supabaseAdmin);
+    if (!dod.ministryIds.includes(req.body.ministry_id)) {
+      return errorResponse(
+        res,
+        'Proker hanya dapat ditambahkan pada kementerian di bawah Directorate of Development',
+        [],
+        403
+      );
     }
+
+    const selectedMin = dod.ministries.find((m) => m.id === req.body.ministry_id);
+    const payload = {
+      ...req.body,
+      directorate_id: selectedMin?.directorate_id || dod.directorate?.id || req.body.directorate_id,
+      created_by: req.user?.id || null,
+    };
 
     const { data, error } = await supabaseAdmin
       .from('programs')
-      .insert({ ...req.body, created_by: req.user?.id || null })
+      .insert(payload)
       .select('*')
       .single();
     if (error) throw error;
@@ -129,15 +149,14 @@ export const createProgram = async (req, res, next) => {
 
 export const updateProgram = async (req, res, next) => {
   try {
+    const dod = await resolveDodIds(supabaseAdmin);
     const { data: existing } = await supabaseAdmin
       .from('programs')
-      .select('id, directorate_id')
+      .select('id, ministry_id')
       .eq('id', req.params.id)
       .maybeSingle();
-    if (!existing) return errorResponse(res, 'Proker tidak ditemukan', [], 404);
-
-    if (!isAdmin(req) && !getDirectorDirectorateIds(req).includes(existing.directorate_id)) {
-      return errorResponse(res, 'Anda tidak berhak mengubah proker Directorate lain', [], 403);
+    if (!existing || !dod.ministryIds.includes(existing.ministry_id)) {
+      return errorResponse(res, 'Proker tidak ditemukan pada Directorate of Development', [], 404);
     }
 
     const { data, error } = await supabaseAdmin
@@ -155,15 +174,14 @@ export const updateProgram = async (req, res, next) => {
 
 export const deleteProgram = async (req, res, next) => {
   try {
+    const dod = await resolveDodIds(supabaseAdmin);
     const { data: existing } = await supabaseAdmin
       .from('programs')
-      .select('id, directorate_id')
+      .select('id, ministry_id')
       .eq('id', req.params.id)
       .maybeSingle();
-    if (!existing) return errorResponse(res, 'Proker tidak ditemukan', [], 404);
-
-    if (!isAdmin(req) && !getDirectorDirectorateIds(req).includes(existing.directorate_id)) {
-      return errorResponse(res, 'Anda tidak berhak menghapus proker Directorate lain', [], 403);
+    if (!existing || !dod.ministryIds.includes(existing.ministry_id)) {
+      return errorResponse(res, 'Proker tidak ditemukan pada Directorate of Development', [], 404);
     }
 
     const { error } = await supabaseAdmin.from('programs').delete().eq('id', req.params.id);

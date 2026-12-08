@@ -6,7 +6,11 @@ export default function ProtectedRoute() {
 
   if (loading) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-slate-50 text-sm text-slate-500">
+      <div
+        role="status"
+        aria-live="polite"
+        className="min-h-screen flex items-center justify-center bg-[#F6F7F4] text-sm font-medium text-[#43524A]"
+      >
         Memuat sesi pengguna...
       </div>
     );

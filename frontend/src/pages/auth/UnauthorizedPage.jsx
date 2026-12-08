@@ -1,21 +1,23 @@
 import { Link } from 'react-router-dom';
-import { ShieldAlert } from 'lucide-react';
+import { useAuth, ROLE_DASHBOARD_MAP } from '../../contexts/AuthContext';
 
 export default function UnauthorizedPage() {
+  const { activeRole, assignments } = useAuth();
+  const targetPath =
+    (activeRole && ROLE_DASHBOARD_MAP[activeRole]) ||
+    (assignments.length > 1 ? '/select-role' : '/login');
+
   return (
-    <div className="bg-white border border-slate-200 rounded-xl shadow-sm p-8 text-center">
-      <div className="w-12 h-12 rounded-full bg-red-50 text-red-600 flex items-center justify-center mx-auto mb-4">
-        <ShieldAlert className="w-6 h-6" />
-      </div>
-      <h1 className="text-lg font-bold text-slate-900 mb-2">Akses Ditolak</h1>
-      <p className="text-sm text-slate-600 mb-6">
-        Anda tidak memiliki hak akses untuk membuka halaman ini.
+    <div className="max-w-md mx-auto bg-white border border-[#D2DBD5] rounded-2xl p-8 text-center space-y-4">
+      <h1 className="heading-fluid-lg font-bold text-[#111915]">Halaman di Luar Hak Akses</h1>
+      <p className="text-sm text-[#43524A]">
+        Peran aktif Anda saat ini tidak memiliki izin untuk membuka halaman tersebut.
       </p>
       <Link
-        to="/select-role"
-        className="inline-block py-2 px-4 rounded-lg bg-blue-600 text-white text-sm font-medium hover:bg-blue-700"
+        to={targetPath}
+        className="min-h-11 px-5 py-2.5 rounded-[10px] bg-[#0B4F3A] hover:bg-[#073829] text-white text-sm font-semibold inline-flex items-center justify-center"
       >
-        Kembali ke Pemilihan Role
+        Kembali ke Halaman Utama
       </Link>
     </div>
   );

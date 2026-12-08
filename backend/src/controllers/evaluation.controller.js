@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { supabaseAdmin } from '../config/supabase.js';
 import { successResponse, errorResponse } from '../utils/apiResponse.js';
+import { isDodMinistry, normalizeText, resolveDodIds } from '../constants/dodScope.js';
 
 export const saveDraftSchema = z.object({
   evaluation_type: z.enum(['SC', 'OC']),
@@ -65,39 +66,89 @@ const checkDeadlineLocked = async (evaluationType) => {
 export const listEvaluationPrograms = async (req, res, next) => {
   try {
     const roles = (req.assignments || []).map((a) => a.role);
+    const activeRole = req.activeRole || roles[0] || null;
+    const dod = await resolveDodIds(supabaseAdmin);
+
+    if (dod.ministryIds.length === 0) {
+      return successResponse(res, 'Daftar evaluasi proker berhasil diambil', []);
+    }
+
     let query = supabaseAdmin
       .from('programs')
       .select(`
         id, name, directorate_id, ministry_id, evaluation_period_label,
-        ministries(id, name),
-        directorates(id, name),
-        evaluation_submissions(id, evaluation_type, status, submitted_at, locked_at)
+        ministries(id, code, name),
+        directorates(id, code, name),
+        evaluation_submissions(
+          id, evaluation_type, status, submitted_at, locked_at,
+          recommendation, recommendation_reason, primary_respondent_id, last_edited_by,
+          evaluation_answers(section_key, question_key, answer_text)
+        )
       `)
+      .in('ministry_id', dod.ministryIds)
       .eq('is_active', true)
       .order('name');
 
-    if (!roles.includes('ADMIN')) {
-      if (roles.includes('DIRECTOR')) {
-        const dirIds = req.assignments.filter((a) => a.role === 'DIRECTOR').map((a) => a.directorate_id);
-        query = query.in('directorate_id', dirIds);
-      } else if (roles.includes('C_LEVEL')) {
-        const minIds = req.assignments.filter((a) => a.role === 'C_LEVEL').map((a) => a.ministry_id);
+    if (activeRole === 'C_LEVEL' || (!roles.includes('ADMIN') && !roles.includes('DIRECTOR') && roles.includes('C_LEVEL'))) {
+      const minIds = req.assignments
+        .filter((a) => a.role === 'C_LEVEL' && dod.ministryIds.includes(a.ministry_id))
+        .map((a) => a.ministry_id);
+      if (minIds.length > 0) {
         query = query.in('ministry_id', minIds);
-      } else if (roles.includes('KAPEL') || roles.includes('WAKAPEL')) {
-        const { data: ocRows } = await supabaseAdmin
-          .from('program_committee_members')
-          .select('program_id')
-          .eq('profile_id', req.user.id)
-          .eq('is_active', true);
-        const progIds = (ocRows || []).map((r) => r.program_id);
-        if (progIds.length === 0) return successResponse(res, 'Daftar evaluasi proker', []);
-        query = query.in('id', progIds);
       }
+    } else if (activeRole === 'KAPEL' || activeRole === 'WAKAPEL') {
+      const { data: ocRows } = await supabaseAdmin
+        .from('program_committee_members')
+        .select('program_id')
+        .eq('profile_id', req.user.id)
+        .eq('is_active', true);
+      const progIds = (ocRows || []).map((r) => r.program_id);
+      if (progIds.length === 0) return successResponse(res, 'Daftar evaluasi proker', []);
+      query = query.in('id', progIds);
     }
 
     const { data, error } = await query;
     if (error) throw error;
-    return successResponse(res, 'Daftar evaluasi proker berhasil diambil', data || []);
+
+    const seen = new Set();
+    const deduped = (data || [])
+      .filter((p) => isDodMinistry(p.ministries))
+      .filter((p) => {
+        const key = `${p.ministry_id}:${normalizeText(p.name)}`;
+        if (seen.has(key)) return false;
+        seen.add(key);
+        return true;
+      });
+
+    // Enrich respondent names untuk rekap Director
+    const respondentIds = [
+      ...new Set(
+        deduped
+          .flatMap((p) => p.evaluation_submissions || [])
+          .flatMap((s) => [s.primary_respondent_id, s.last_edited_by])
+          .filter(Boolean)
+      ),
+    ];
+
+    let profileMap = new Map();
+    if (respondentIds.length > 0) {
+      const { data: profs } = await supabaseAdmin
+        .from('profiles')
+        .select('id, full_name')
+        .in('id', respondentIds);
+      profileMap = new Map((profs || []).map((pr) => [pr.id, pr.full_name]));
+    }
+
+    const enriched = deduped.map((p) => ({
+      ...p,
+      evaluation_submissions: (p.evaluation_submissions || []).map((s) => ({
+        ...s,
+        respondent_name:
+          profileMap.get(s.last_edited_by) || profileMap.get(s.primary_respondent_id) || null,
+      })),
+    }));
+
+    return successResponse(res, 'Daftar evaluasi proker berhasil diambil', enriched);
   } catch (err) {
     return next(err);
   }
@@ -110,8 +161,8 @@ export const getProgramEvaluation = async (req, res, next) => {
       .from('programs')
       .select(`
         *,
-        directorates(id, name),
-        ministries(id, name),
+        directorates(id, code, name),
+        ministries(id, code, name),
         program_indicators(*, program_indicator_results(*)),
         evaluation_submissions(*, evaluation_answers(*)),
         evaluation_reviews(*)
@@ -120,7 +171,9 @@ export const getProgramEvaluation = async (req, res, next) => {
       .maybeSingle();
 
     if (error) throw error;
-    if (!program) return errorResponse(res, 'Proker tidak ditemukan', [], 404);
+    if (!program || !isDodMinistry(program.ministries)) {
+      return errorResponse(res, 'Proker tidak ditemukan pada Directorate of Development', [], 404);
+    }
 
     return successResponse(res, 'Detail evaluasi proker berhasil diambil', program);
   } catch (err) {
@@ -135,7 +188,7 @@ export const saveDraft = async (req, res, next) => {
 
     const { locked, period } = await checkDeadlineLocked(evaluation_type);
     if (locked) {
-      return errorResponse(res, `Periode pengisian ${evaluation_type} sudah melewati deadline`, [], 403);
+      return errorResponse(res, `Periode pengisian ${evaluation_type} sudah melewati batas waktu`, [], 403);
     }
 
     let { data: submission } = await supabaseAdmin
@@ -226,7 +279,7 @@ export const submitEvaluation = async (req, res, next) => {
 
     const { locked } = await checkDeadlineLocked(evaluation_type);
     if (locked) {
-      return errorResponse(res, `Deadline pengisian ${evaluation_type} sudah berakhir`, [], 403);
+      return errorResponse(res, `Batas waktu pengisian ${evaluation_type} sudah berakhir`, [], 403);
     }
 
     const { data: submission } = await supabaseAdmin
@@ -252,7 +305,6 @@ export const submitEvaluation = async (req, res, next) => {
       .single();
     if (error) throw error;
 
-    // Simpan snapshot versi
     const { count } = await supabaseAdmin
       .from('evaluation_answer_versions')
       .select('*', { count: 'exact', head: true })
