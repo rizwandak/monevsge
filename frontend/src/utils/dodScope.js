@@ -224,6 +224,14 @@ export const filterAndDedupePrograms = (programs = [], validMinistryIds = null) 
     });
 };
 
+const CHIEF_CLEVEL_KEYS = new Set([
+  'muhammad abdillah',
+  'm dzakir thuha al ghaffar',
+  'azka mitsalia zamzami',
+]);
+
+export const isChiefCLevel = (name = '') => CHIEF_CLEVEL_KEYS.has(normalizePersonKey(name));
+
 export const filterAndDedupeMembers = (members = [], validMinistryIds = null) => {
   const seen = new Set();
   return (members || [])
@@ -256,7 +264,14 @@ export const filterAndDedupeMembers = (members = [], validMinistryIds = null) =>
       seen.add(key);
       return true;
     })
-    .sort((a, b) => (a.full_name || '').localeCompare(b.full_name || ''));
+    .sort((a, b) => {
+      if (a.role === 'C_LEVEL' && b.role === 'C_LEVEL') {
+        const aChief = isChiefCLevel(a.full_name) ? 0 : 1;
+        const bChief = isChiefCLevel(b.full_name) ? 0 : 1;
+        if (aChief !== bChief) return aChief - bChief;
+      }
+      return (a.full_name || '').localeCompare(b.full_name || '');
+    });
 };
 
 // Menggabungkan data API / Supabase dengan master roster DoD agar dropdown C-Level, Staff, dan Proker selalu terisi lengkap
