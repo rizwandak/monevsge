@@ -4,6 +4,7 @@ import DashboardLayout from '../layouts/DashboardLayout';
 import ProtectedRoute from './ProtectedRoute';
 import RoleRoute from './RoleRoute';
 import LoginPage from '../pages/auth/LoginPage';
+import LoginKapelPage from '../pages/auth/LoginKapelPage';
 import AuthCallbackPage from '../pages/auth/AuthCallbackPage';
 import SelectRolePage from '../pages/auth/SelectRolePage';
 import UnauthorizedPage from '../pages/auth/UnauthorizedPage';
@@ -22,6 +23,7 @@ export default function AppRoutes() {
     <Routes>
       <Route element={<AuthLayout />}>
         <Route path="/login" element={<LoginPage />} />
+        <Route path="/loginkapel" element={<LoginKapelPage />} />
         <Route path="/auth/callback" element={<AuthCallbackPage />} />
         <Route path="/unauthorized" element={<UnauthorizedPage />} />
         <Route path="/account-not-registered" element={<AccountNotRegisteredPage />} />
@@ -135,7 +137,7 @@ export default function AppRoutes() {
           >
             <Route
               path="/director/dashboard"
-              element={<RoleDashboardPage roleTitle="Board of Director" />}
+              element={<RoleDashboardPage roleTitle="Director of Development" />}
             />
             <Route path="/director/programs" element={<ProgramManagementPage />} />
             <Route

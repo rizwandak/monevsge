@@ -1,7 +1,68 @@
 export const DOD_DIRECTORATE_CODE = 'DIR-DEV';
 export const DOD_DIRECTORATE_NAME = 'Directorate of Development';
+export const DOD_DIRECTOR_DISPLAY_NAME = 'RIZWANDA KEYSHA CAHYA PUTRA';
+export const DOD_DIRECTOR_FULL_NAME = 'Rizwanda Keysha Cahya Putra';
 
 export const DOD_MINISTRIES_ORDER = ['Human Capital', 'Talent Growth', 'Creative Enterprise'];
+
+export const DOD_SEED_ROSTER = {
+  director: DOD_DIRECTOR_FULL_NAME,
+  ministries: [
+    {
+      code: 'MIN-HC',
+      name: 'Human Capital',
+      cLevels: ['Muhammad Abdillah', 'Faradila Aurelia Lianto', 'Rafi Ibnushaleh'],
+      staff: [
+        'Naura Arni Paramita',
+        'Viona Putri Maghfiroh',
+        'Matthew Eric Myomin',
+        'Queen Kasandra Kurniawan',
+        'Lana Nabila Zahirah',
+        'Habib Umar Muhtar',
+        'A. Zhafir Mahfudz Ubaidillah',
+        'Muchisan Luffi Tarandeli',
+        'Adinda Marcelina F. Lumban Tobing',
+      ],
+      programs: ['PKKMB & SA', 'LKMM-TM', 'Duta FILKOM', 'Soft Skill Campaign'],
+    },
+    {
+      code: 'MIN-TG',
+      name: 'Talent Growth',
+      cLevels: ['M Dzakir Thuha Al Ghaffar', 'Sang Pimandu Banjaran', "Layla 'Afifah Ramadhani"],
+      staff: [
+        'Briliant Ghithraf Albari',
+        'Aloysius Aris Budi Setiawan',
+        'Ananda',
+        'Claudio Amadeus Modena',
+        'Faiq Fajar Islamay',
+        'Yenny Bubun',
+        'Aaisyah Aura Wijaya Kusuma',
+        'Ferrencya Audina Rudianissa',
+        'Rofiatul Faizah',
+        'Fitri Nur Annisa',
+      ],
+      programs: ['Artropolis', 'HOLOGY', 'Mawapres', 'WE CUP', 'Seeker Corner'],
+    },
+    {
+      code: 'MIN-CE',
+      name: 'Creative Enterprise',
+      cLevels: ['Azka Mitsalia Zamzami', 'Niken Nur Baiti', 'Muhammad Dzakwan Ikram'],
+      staff: [
+        'Aqila Najia Puterykitta',
+        'Aliyah Putri Azra',
+        'Puty Hanifa',
+        'Samuel Putra Halomoan Silitonga',
+        'Rafi Ageng Suryawijaya',
+        'Boyjes Sam Domu Situngkir',
+        'Alya Ashila Zhafira',
+        'Michael Reynaldo Tan',
+        'Fairuz Zata Amani',
+        'Muhammad Zaki Mahfuzi',
+      ],
+      programs: ['FILKOMpreneur', 'SGE Market Hub', 'FILKOM Merchandise', 'Strategic Partnership'],
+    },
+  ],
+};
 
 const SHORT_LEGACY_CLEVEL_NAMES = new Set([
   'abdillah',
@@ -53,30 +114,44 @@ export const normalizePersonKey = (value = '') => {
   return NAME_ALIAS_MAP[base] || base;
 };
 
+export const getCanonicalMinistryCode = (minOrText) => {
+  if (!minOrText) return null;
+  const code =
+    typeof minOrText === 'object' ? normalizeText(minOrText.code) : normalizeText(minOrText);
+  const name =
+    typeof minOrText === 'object' ? normalizeText(minOrText.name) : normalizeText(minOrText);
+
+  if (code === 'min-hc' || code === 'hc' || name.includes('human capital')) return 'MIN-HC';
+  if (code === 'min-tg' || code === 'tg' || name.includes('talent growth')) return 'MIN-TG';
+  if (code === 'min-ce' || code === 'ce' || name.includes('creative enterprise')) return 'MIN-CE';
+  return null;
+};
+
+export const getCanonicalMinistryName = (minOrText) => {
+  const code = getCanonicalMinistryCode(minOrText);
+  if (code === 'MIN-HC') return 'Human Capital';
+  if (code === 'MIN-TG') return 'Talent Growth';
+  if (code === 'MIN-CE') return 'Creative Enterprise';
+  return typeof minOrText === 'object' ? minOrText?.name || '' : String(minOrText || '');
+};
+
 export const isDodDirectorate = (dir) => {
   if (!dir) return false;
   const code = normalizeText(dir.code);
   const name = normalizeText(dir.name);
-  return code === 'dir-dev' || name === 'directorate of development';
+  return ['dir-dev', 'dod', 'dev', 'development'].includes(code) || name.includes('development');
 };
 
-export const isDodMinistry = (min) => {
-  if (!min) return false;
-  const code = normalizeText(min.code);
-  const name = normalizeText(min.name);
-  return (
-    ['min-hc', 'min-tg', 'min-ce'].includes(code) ||
-    ['human capital', 'talent growth', 'creative enterprise'].includes(name)
-  );
-};
+export const isDodMinistry = (min) => Boolean(getCanonicalMinistryCode(min));
 
-export const isDodMinistryName = (name = '') =>
-  ['human capital', 'talent growth', 'creative enterprise'].includes(normalizeText(name));
+export const isDodMinistryName = (name = '') => Boolean(getCanonicalMinistryCode(name));
 
-export const getMinistryOrderIndex = (name = '') => {
-  const norm = normalizeText(name);
-  const idx = DOD_MINISTRIES_ORDER.findIndex((m) => normalizeText(m) === norm);
-  return idx === -1 ? 99 : idx;
+export const getMinistryOrderIndex = (nameOrObj = '') => {
+  const code = getCanonicalMinistryCode(nameOrObj);
+  if (code === 'MIN-HC') return 0;
+  if (code === 'MIN-TG') return 1;
+  if (code === 'MIN-CE') return 2;
+  return 99;
 };
 
 export const dedupeOptions = (options = []) => {
@@ -100,13 +175,18 @@ export const filterAndDedupeMinistries = (ministries = []) => {
   const seen = new Set();
   return (ministries || [])
     .filter(isDodMinistry)
+    .map((m) => ({
+      ...m,
+      code: getCanonicalMinistryCode(m) || m.code,
+      name: getCanonicalMinistryName(m) || m.name,
+    }))
     .filter((m) => {
-      const key = normalizeText(m.name);
+      const key = m.code || normalizeText(m.name);
       if (!key || seen.has(key)) return false;
       seen.add(key);
       return true;
     })
-    .sort((a, b) => getMinistryOrderIndex(a.name) - getMinistryOrderIndex(b.name));
+    .sort((a, b) => getMinistryOrderIndex(a) - getMinistryOrderIndex(b));
 };
 
 export const filterAndDedupeDirectorates = (directorates = []) => {
@@ -126,13 +206,18 @@ export const filterAndDedupePrograms = (programs = [], validMinistryIds = null) 
   return (programs || [])
     .filter((p) => {
       if (p.ministries && !isDodMinistry(p.ministries)) return false;
-      if (validMinistryIds && validMinistryIds.size > 0 && !validMinistryIds.has(p.ministry_id)) {
+      if (p.ministry_name && !isDodMinistryName(p.ministry_name)) return false;
+      if (validMinistryIds && validMinistryIds.size > 0 && p.ministry_id && !validMinistryIds.has(p.ministry_id)) {
         return false;
       }
       return true;
     })
     .filter((p) => {
-      const key = `${p.ministry_id || normalizeText(p.ministries?.name)}:${normalizeText(p.name)}`;
+      const minKey =
+        getCanonicalMinistryCode(p.ministries || p.ministry_code || p.ministry_name) ||
+        p.ministry_id ||
+        '';
+      const key = `${minKey}:${normalizeText(p.name)}`;
       if (seen.has(key)) return false;
       seen.add(key);
       return true;
@@ -149,23 +234,130 @@ export const filterAndDedupeMembers = (members = [], validMinistryIds = null) =>
       }
       if (m.role === 'C_LEVEL' || m.role === 'STAFF') {
         if (m.ministry_name && !isDodMinistryName(m.ministry_name)) return false;
-        if (validMinistryIds && validMinistryIds.size > 0 && m.ministry_id && !validMinistryIds.has(m.ministry_id)) {
+        if (
+          validMinistryIds &&
+          validMinistryIds.size > 0 &&
+          m.ministry_id &&
+          !validMinistryIds.has(m.ministry_id)
+        ) {
           return false;
         }
       }
       if (m.role === 'DIRECTOR' && m.directorate_name) {
-        const normDir = normalizeText(m.directorate_name);
-        if (normDir && normDir !== 'directorate of development') return false;
+        if (!normalizeText(m.directorate_name).includes('development')) return false;
       }
       return true;
     })
     .filter((m) => {
-      const key = `${m.role}:${m.ministry_id || ''}:${normalizePersonKey(m.full_name)}`;
+      const minKey =
+        getCanonicalMinistryCode(m.ministry_code || m.ministry_name) || m.ministry_id || '';
+      const key = `${m.role}:${minKey}:${normalizePersonKey(m.full_name)}`;
       if (seen.has(key)) return false;
       seen.add(key);
       return true;
     })
     .sort((a, b) => (a.full_name || '').localeCompare(b.full_name || ''));
+};
+
+// Menggabungkan data API / Supabase dengan master roster DoD agar dropdown C-Level, Staff, dan Proker selalu terisi lengkap
+export const buildHydratedDodCatalog = (apiData = {}) => {
+  const apiMins = filterAndDedupeMinistries(apiData?.ministries || []);
+  const minByCode = new Map(apiMins.map((m) => [getCanonicalMinistryCode(m), m]));
+
+  const ministries = DOD_SEED_ROSTER.ministries.map((seedMin) => {
+    const existing = minByCode.get(seedMin.code);
+    return existing
+      ? { ...existing, code: seedMin.code, name: seedMin.name }
+      : { id: seedMin.code, code: seedMin.code, name: seedMin.name };
+  });
+
+  const minIdByCode = new Map(ministries.map((m) => [m.code, m.id]));
+  const codeByMinId = new Map(ministries.map((m) => [m.id, m.code]));
+  for (const m of apiData?.ministries || []) {
+    const c = getCanonicalMinistryCode(m);
+    if (c && m.id) codeByMinId.set(m.id, c);
+  }
+
+  const rawMembers = [];
+  for (const m of apiData?.members || []) {
+    const code =
+      getCanonicalMinistryCode(m.ministry_code || m.ministry_name) ||
+      codeByMinId.get(m.ministry_id) ||
+      null;
+    if ((m.role === 'C_LEVEL' || m.role === 'STAFF') && !code) continue;
+    rawMembers.push({
+      ...m,
+      ministry_code: code,
+      ministry_id: code ? minIdByCode.get(code) || m.ministry_id : m.ministry_id,
+      ministry_name: code ? getCanonicalMinistryName(code) : m.ministry_name,
+    });
+  }
+
+  for (const seedMin of DOD_SEED_ROSTER.ministries) {
+    const minId = minIdByCode.get(seedMin.code);
+    for (const cName of seedMin.cLevels) {
+      rawMembers.push({
+        role: 'C_LEVEL',
+        full_name: cName,
+        ministry_id: minId,
+        ministry_code: seedMin.code,
+        ministry_name: seedMin.name,
+      });
+    }
+    for (const sName of seedMin.staff) {
+      rawMembers.push({
+        role: 'STAFF',
+        full_name: sName,
+        ministry_id: minId,
+        ministry_code: seedMin.code,
+        ministry_name: seedMin.name,
+      });
+    }
+  }
+
+  const members = filterAndDedupeMembers(rawMembers);
+
+  const rawPrograms = [];
+  for (const p of apiData?.programs || []) {
+    const code =
+      getCanonicalMinistryCode(p.ministries || p.ministry_code || p.ministry_name) ||
+      codeByMinId.get(p.ministry_id) ||
+      null;
+    if (!code) continue;
+    rawPrograms.push({
+      ...p,
+      ministry_code: code,
+      ministry_id: minIdByCode.get(code) || p.ministry_id,
+      ministry_name: getCanonicalMinistryName(code),
+    });
+  }
+
+  for (const seedMin of DOD_SEED_ROSTER.ministries) {
+    const minId = minIdByCode.get(seedMin.code);
+    for (const pName of seedMin.programs) {
+      rawPrograms.push({
+        id: `${seedMin.code}:${pName}`,
+        name: pName,
+        ministry_id: minId,
+        ministry_code: seedMin.code,
+        ministry_name: seedMin.name,
+      });
+    }
+  }
+
+  const programs = filterAndDedupePrograms(rawPrograms).sort((a, b) => {
+    const minDiff =
+      getMinistryOrderIndex(a.ministry_code) - getMinistryOrderIndex(b.ministry_code);
+    if (minDiff !== 0) return minDiff;
+    return (a.name || '').localeCompare(b.name || '');
+  });
+
+  return {
+    ministries,
+    members,
+    programs,
+    committee_members: apiData?.committee_members || [],
+  };
 };
 
 export const dedupeCandidates = (candidates = [], targetIsCLevel = false) => {

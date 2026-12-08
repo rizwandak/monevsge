@@ -1,4 +1,4 @@
-import { normalizePersonKey, normalizeText } from './dodScope.js';
+import { getCanonicalMinistryCode, normalizePersonKey } from './dodScope.js';
 
 export const DIRECTOR_TOKEN = 'DODHEBAT';
 
@@ -6,9 +6,6 @@ export const C_LEVEL_MINISTRY_TOKENS = {
   'MIN-HC': 'HCHUHA',
   'MIN-TG': 'TGOKIEL',
   'MIN-CE': 'CEOKAYA',
-  'human capital': 'HCHUHA',
-  'talent growth': 'TGOKIEL',
-  'creative enterprise': 'CEOKAYA',
 };
 
 export const STAFF_PERSONAL_TOKENS = [
@@ -53,12 +50,8 @@ const staffTokenMap = new Map(
 );
 
 export const getCLevelExpectedToken = (ministry) => {
-  if (!ministry) return null;
-  if (ministry.code && C_LEVEL_MINISTRY_TOKENS[ministry.code]) {
-    return C_LEVEL_MINISTRY_TOKENS[ministry.code];
-  }
-  const byName = C_LEVEL_MINISTRY_TOKENS[normalizeText(ministry.name)];
-  return byName || null;
+  const canonicalCode = getCanonicalMinistryCode(ministry);
+  return canonicalCode ? C_LEVEL_MINISTRY_TOKENS[canonicalCode] || null : null;
 };
 
 export const getStaffExpectedTokenEntry = (fullName) => {
@@ -77,7 +70,7 @@ export const verifyRoleToken = ({ role, token, fullName, ministry, fallbackNim }
 
   if (role === 'DIRECTOR') {
     if (cleanInput === DIRECTOR_TOKEN) return { valid: true };
-    return { valid: false, message: 'Token Board of Director tidak sesuai.' };
+    return { valid: false, message: 'Token Director of Development tidak sesuai.' };
   }
 
   if (role === 'C_LEVEL') {

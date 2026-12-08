@@ -13,5 +13,10 @@ export const MINISTRY_LOGO_MAP = {
 
 export const getMinistryLogo = (ministryName) => {
   if (!ministryName) return null;
-  return MINISTRY_LOGO_MAP[ministryName] || null;
+  if (MINISTRY_LOGO_MAP[ministryName]) return MINISTRY_LOGO_MAP[ministryName];
+  const norm = String(ministryName).toLowerCase();
+  if (norm.includes('human capital')) return '/logo/ministries/human-capital.png';
+  if (norm.includes('talent growth')) return '/logo/ministries/talent-growth.png';
+  if (norm.includes('creative enterprise')) return '/logo/ministries/creative-enterprise.png';
+  return null;
 };

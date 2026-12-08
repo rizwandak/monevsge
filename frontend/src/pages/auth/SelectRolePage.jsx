@@ -6,7 +6,7 @@ import { dedupeAssignments } from '../../utils/dodScope';
 
 const ROLE_NAMES = {
   ADMIN: 'Admin Sistem',
-  DIRECTOR: 'Board of Director',
+  DIRECTOR: 'Director of Development',
   C_LEVEL: 'C-Level Kementerian',
   STAFF: 'Staff Kementerian',
   KAPEL: 'Ketua Pelaksana (OC)',

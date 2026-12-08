@@ -2,7 +2,11 @@ import { z } from 'zod';
 import { supabaseAdmin } from '../config/supabase.js';
 import { successResponse, errorResponse } from '../utils/apiResponse.js';
 import {
+  DOD_DIRECTOR_FULL_NAME,
+  DOD_SEED_ROSTER,
   SHORT_LEGACY_CLEVEL_NAMES,
+  getCanonicalMinistryCode,
+  getCanonicalMinistryName,
   isDodDirectorate,
   isDodMinistry,
   normalizePersonKey,
@@ -12,12 +16,14 @@ import {
 import { verifyRoleToken } from '../constants/accessTokens.js';
 
 export const loginByNameSchema = z.object({
-  full_name: z.string().trim().min(2, 'Nama lengkap minimal 2 karakter'),
+  full_name: z.string().trim().optional().default(''),
   token: z.string().trim().optional(),
   nim: z.string().trim().optional(),
   role: z.enum(['ADMIN', 'C_LEVEL', 'STAFF', 'KAPEL', 'WAKAPEL', 'DIRECTOR', 'KD', 'VIEWER']).optional(),
-  ministry_id: z.string().uuid().optional(),
-  program_id: z.string().uuid().optional(),
+  ministry_id: z.string().trim().optional(),
+  ministry_code: z.string().trim().optional(),
+  program_id: z.string().trim().optional(),
+  program_name: z.string().trim().optional(),
 });
 
 export const selectRoleSchema = z.object({
@@ -38,21 +44,39 @@ const deduplicateAssignments = (assignments = []) => {
   });
 };
 
+const resolveMinistryRecord = (dod, ministryIdOrCode) => {
+  if (!ministryIdOrCode) return null;
+  const byId = dod.ministries.find((m) => m.id === ministryIdOrCode);
+  if (byId) return byId;
+  const canonical = getCanonicalMinistryCode(ministryIdOrCode);
+  if (!canonical) return null;
+  return dod.ministries.find((m) => getCanonicalMinistryCode(m) === canonical) || null;
+};
+
 export const loginByName = async (req, res, next) => {
   try {
     if (!supabaseAdmin) {
       return errorResponse(res, 'Konfigurasi Supabase belum tersedia di backend/.env', [], 503);
     }
 
-    const { full_name, token, nim, role, ministry_id, program_id } = req.body;
+    const { token, nim, role, ministry_id, ministry_code, program_id, program_name } = req.body;
+    const rawName = (req.body.full_name || '').trim();
+    const effectiveFullName =
+      role === 'DIRECTOR' && !rawName ? DOD_DIRECTOR_FULL_NAME : rawName;
+
+    if (!effectiveFullName || effectiveFullName.length < 2) {
+      return errorResponse(res, 'Nama lengkap minimal 2 karakter.', [], 400);
+    }
+
     const submittedToken = token ?? nim ?? '';
     const dod = await resolveDodIds(supabaseAdmin);
 
-    const targetKey = normalizePersonKey(full_name);
+    const targetKey = normalizePersonKey(effectiveFullName);
+    const firstWord = effectiveFullName.split(/\s+/)[0];
     const { data: allActiveProfiles, error: profErr } = await supabaseAdmin
       .from('profiles')
       .select('*')
-      .ilike('full_name', `%${full_name.trim().split(/\s+/)[0]}%`);
+      .ilike('full_name', `%${firstWord}%`);
 
     if (profErr) throw profErr;
 
@@ -60,17 +84,36 @@ export const loginByName = async (req, res, next) => {
       (p) => normalizePersonKey(p.full_name) === targetKey
     );
 
-    // Alur khusus Ketua Pelaksana (tanpa token)
+    // Alur Ketua Pelaksana (tanpa token)
     if (role === 'KAPEL') {
-      if (!program_id) {
+      if (!program_id && !program_name) {
         return errorResponse(res, 'Pilih Program Kerja terlebih dahulu.', [], 400);
       }
 
-      const { data: program } = await supabaseAdmin
-        .from('programs')
-        .select('id, name, ministry_id, directorate_id')
-        .eq('id', program_id)
-        .maybeSingle();
+      let program = null;
+      const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+        program_id || ''
+      );
+
+      if (isUuid) {
+        const { data: byId } = await supabaseAdmin
+          .from('programs')
+          .select('id, name, ministry_id, directorate_id')
+          .eq('id', program_id)
+          .maybeSingle();
+        program = byId;
+      }
+
+      if (!program && (program_name || program_id)) {
+        const lookupName = program_name || String(program_id).split(':').slice(1).join(':') || program_id;
+        const { data: dodProgs } = await supabaseAdmin
+          .from('programs')
+          .select('id, name, ministry_id, directorate_id')
+          .in('ministry_id', dod.ministryIds);
+
+        program =
+          (dodProgs || []).find((p) => normalizeText(p.name) === normalizeText(lookupName)) || null;
+      }
 
       if (!program || !dod.ministryIds.includes(program.ministry_id)) {
         return errorResponse(
@@ -85,7 +128,7 @@ export const loginByName = async (req, res, next) => {
       if (!profile) {
         const { data: createdProfile, error: createErr } = await supabaseAdmin
           .from('profiles')
-          .insert({ full_name: full_name.trim(), is_active: true })
+          .insert({ full_name: effectiveFullName, is_active: true })
           .select('*')
           .single();
         if (createErr) throw createErr;
@@ -156,7 +199,69 @@ export const loginByName = async (req, res, next) => {
       });
     }
 
-    // Alur Director, C-Level, Staff, dan role lainnya (menggunakan token)
+    // Alur Director of Development (langsung verifikasi token DODHEBAT)
+    if (role === 'DIRECTOR') {
+      const tokenCheck = verifyRoleToken({
+        role: 'DIRECTOR',
+        token: submittedToken,
+        fullName: effectiveFullName,
+      });
+      if (!tokenCheck.valid) {
+        return errorResponse(res, tokenCheck.message, [], 401);
+      }
+
+      let profile = matchingProfiles.find((p) => p.is_active) || matchingProfiles[0] || null;
+      if (!profile) {
+        const { data: createdProf, error: cErr } = await supabaseAdmin
+          .from('profiles')
+          .insert({ full_name: DOD_DIRECTOR_FULL_NAME, is_active: true })
+          .select('*')
+          .single();
+        if (cErr) throw cErr;
+        profile = createdProf;
+      }
+
+      let { data: profileAssigns } = await supabaseAdmin
+        .from('user_assignments')
+        .select(ASSIGNMENT_SELECT)
+        .eq('profile_id', profile.id)
+        .eq('is_active', true);
+
+      const hasDirAssign = (profileAssigns || []).some((a) => a.role === 'DIRECTOR');
+      if (!hasDirAssign) {
+        await supabaseAdmin.from('user_assignments').insert({
+          profile_id: profile.id,
+          role: 'DIRECTOR',
+          directorate_id: dod.directorate?.id || null,
+          is_active: true,
+        });
+      } else if (dod.directorate) {
+        const dirAssign = (profileAssigns || []).find((a) => a.role === 'DIRECTOR');
+        if (dirAssign && dirAssign.directorate_id !== dod.directorate.id) {
+          await supabaseAdmin
+            .from('user_assignments')
+            .update({ directorate_id: dod.directorate.id })
+            .eq('id', dirAssign.id);
+        }
+      }
+
+      const { data: refreshed } = await supabaseAdmin
+        .from('user_assignments')
+        .select(ASSIGNMENT_SELECT)
+        .eq('profile_id', profile.id)
+        .eq('is_active', true);
+
+      return successResponse(res, 'Login Director of Development berhasil', {
+        registered: true,
+        profile,
+        assignments: deduplicateAssignments(refreshed || []),
+      });
+    }
+
+    // Alur C-Level & Staff
+    const resolvedInputMinistry = resolveMinistryRecord(dod, ministry_id || ministry_code);
+    const resolvedMinistryId = resolvedInputMinistry?.id || null;
+
     let candidateIds = matchingProfiles.map((p) => p.id);
     let candidateAssigns = [];
     if (candidateIds.length > 0) {
@@ -168,155 +273,80 @@ export const loginByName = async (req, res, next) => {
       candidateAssigns = assignsData || [];
     }
 
-    // Pilih profil terbaik yang memiliki assignment sesuai role & cakupan Directorate of Development
     let profile =
       matchingProfiles.find((p) =>
         candidateAssigns.some(
           (a) =>
             a.profile_id === p.id &&
             (!role || a.role === role) &&
-            (!ministry_id || a.ministry_id === ministry_id)
+            (!resolvedMinistryId || a.ministry_id === resolvedMinistryId)
         )
       ) ||
       matchingProfiles.find((p) => p.is_active) ||
       matchingProfiles[0] ||
       null;
 
-    // Jika C-Level ada di ministry_members namun belum tercatat di profiles
-    if (!profile && (role === 'C_LEVEL' || role === 'STAFF') && ministry_id && dod.ministryIds.includes(ministry_id)) {
-      const { data: minMembers } = await supabaseAdmin
-        .from('ministry_members')
-        .select('id, member_name, is_c_level, ministry_id')
-        .eq('ministry_id', ministry_id)
-        .eq('is_active', true);
+    const effectiveRole = role || candidateAssigns[0]?.role || 'STAFF';
+    const targetMinistry =
+      resolvedInputMinistry ||
+      dod.ministries.find((m) =>
+        candidateAssigns.some((a) => a.role === effectiveRole && a.ministry_id === m.id)
+      ) ||
+      null;
 
-      const matchedMember = (minMembers || []).find(
-        (mm) =>
-          normalizePersonKey(mm.member_name) === targetKey &&
-          mm.is_c_level === (role === 'C_LEVEL')
-      );
-
-      if (matchedMember) {
-        const targetMinistry = dod.ministries.find((m) => m.id === ministry_id);
-        const tokenCheckPre = verifyRoleToken({
-          role,
-          token: submittedToken,
-          fullName: matchedMember.member_name,
-          ministry: targetMinistry,
-          fallbackNim: null,
-        });
-        if (!tokenCheckPre.valid) {
-          return errorResponse(res, tokenCheckPre.message, [], 401);
-        }
-
-        const { data: createdProf, error: cErr } = await supabaseAdmin
-          .from('profiles')
-          .insert({ full_name: matchedMember.member_name, is_active: true })
-          .select('*')
-          .single();
-        if (cErr) throw cErr;
-        profile = createdProf;
-
-        await supabaseAdmin.from('user_assignments').insert({
-          profile_id: profile.id,
-          role,
-          directorate_id: dod.directorate?.id || null,
-          ministry_id,
-          is_active: true,
-        });
-        const { data: refreshed } = await supabaseAdmin
-          .from('user_assignments')
-          .select(ASSIGNMENT_SELECT)
-          .eq('profile_id', profile.id)
-          .eq('is_active', true);
-        candidateAssigns = refreshed || [];
-      }
-    }
-
-    if (!profile) {
+    if (!targetMinistry) {
       return errorResponse(
         res,
-        `Nama "${full_name}" belum terdaftar pada Directorate of Development.`,
+        'Pilih kementerian pada Directorate of Development terlebih dahulu.',
         [],
-        404
+        400
       );
-    }
-
-    if (!profile.is_active) {
-      return errorResponse(res, 'Akun Anda dinonaktifkan. Hubungi Admin.', [], 403);
-    }
-
-    let profileAssigns = candidateAssigns.filter((a) => a.profile_id === profile.id);
-    const effectiveRole = role || profileAssigns[0]?.role || 'STAFF';
-
-    // Validasi cakupan Directorate of Development
-    let targetMinistry = null;
-    if (effectiveRole === 'C_LEVEL' || effectiveRole === 'STAFF') {
-      const targetMinId =
-        ministry_id ||
-        profileAssigns.find((a) => a.role === effectiveRole && dod.ministryIds.includes(a.ministry_id))
-          ?.ministry_id;
-      targetMinistry = dod.ministries.find((m) => m.id === targetMinId) || null;
-      if (!targetMinistry) {
-        return errorResponse(
-          res,
-          'Akses saat ini dibatasi khusus untuk kementerian di bawah Directorate of Development.',
-          [],
-          403
-        );
-      }
-    }
-
-    if (effectiveRole === 'DIRECTOR') {
-      const otherDirAssign = profileAssigns.find(
-        (a) =>
-          a.role === 'DIRECTOR' &&
-          a.directorate_id &&
-          dod.directorateIds.length > 0 &&
-          !dod.directorateIds.includes(a.directorate_id)
-      );
-      const hasDodDirAssign = profileAssigns.some(
-        (a) =>
-          a.role === 'DIRECTOR' &&
-          (!a.directorate_id || dod.directorateIds.includes(a.directorate_id))
-      );
-      if (otherDirAssign && !hasDodDirAssign) {
-        return errorResponse(
-          res,
-          'Akses Director saat ini dikhususkan untuk Directorate of Development.',
-          [],
-          403
-        );
-      }
     }
 
     const tokenCheck = verifyRoleToken({
       role: effectiveRole,
       token: submittedToken,
-      fullName: profile.full_name,
+      fullName: profile?.full_name || effectiveFullName,
       ministry: targetMinistry,
-      fallbackNim: profile.nim,
+      fallbackNim: profile?.nim,
     });
 
     if (!tokenCheck.valid) {
       return errorResponse(res, tokenCheck.message, [], 401);
     }
 
-    // Pastikan assignment untuk role yang dipilih terhubung ke unit Directorate of Development
-    if (effectiveRole === 'DIRECTOR' && dod.directorate) {
-      const dirAssign = profileAssigns.find((a) => a.role === 'DIRECTOR');
-      if (dirAssign && !dirAssign.directorate_id) {
-        await supabaseAdmin
-          .from('user_assignments')
-          .update({ directorate_id: dod.directorate.id })
-          .eq('id', dirAssign.id);
-        const { data: refreshed } = await supabaseAdmin
-          .from('user_assignments')
-          .select(ASSIGNMENT_SELECT)
-          .eq('profile_id', profile.id)
-          .eq('is_active', true);
-        profileAssigns = refreshed || [];
-      }
+    // Jika token sudah tervalidasi namun profil/assignment belum lengkap di DB, pastikan tercatat
+    if (!profile) {
+      const { data: createdProf, error: cErr } = await supabaseAdmin
+        .from('profiles')
+        .insert({ full_name: effectiveFullName, is_active: true })
+        .select('*')
+        .single();
+      if (cErr) throw cErr;
+      profile = createdProf;
+    } else if (!profile.is_active) {
+      return errorResponse(res, 'Akun Anda dinonaktifkan. Hubungi Admin.', [], 403);
+    }
+
+    let profileAssigns = candidateAssigns.filter((a) => a.profile_id === profile.id);
+    const hasRoleAssign = profileAssigns.some(
+      (a) => a.role === effectiveRole && a.ministry_id === targetMinistry.id
+    );
+
+    if (!hasRoleAssign) {
+      await supabaseAdmin.from('user_assignments').insert({
+        profile_id: profile.id,
+        role: effectiveRole,
+        directorate_id: targetMinistry.directorate_id || dod.directorate?.id || null,
+        ministry_id: targetMinistry.id,
+        is_active: true,
+      });
+      const { data: refreshed } = await supabaseAdmin
+        .from('user_assignments')
+        .select(ASSIGNMENT_SELECT)
+        .eq('profile_id', profile.id)
+        .eq('is_active', true);
+      profileAssigns = refreshed || [];
     }
 
     const scopedAssigns = deduplicateAssignments(profileAssigns).filter((a) => {
@@ -380,28 +410,44 @@ export const getLoginOptions = async (req, res, next) => {
         .order('member_name'),
     ]);
 
-    const profileMap = new Map((profRes.data || []).map((p) => [p.id, p]));
-    const minMap = new Map(dod.ministries.map((m) => [m.id, m]));
+    const seenMin = new Set();
+    const ministries = dod.ministries
+      .filter((m) => isDodMinistry(m))
+      .map((m) => ({
+        ...m,
+        code: getCanonicalMinistryCode(m) || m.code,
+        name: getCanonicalMinistryName(m) || m.name,
+      }))
+      .filter((m) => {
+        const key = m.code || normalizeText(m.name);
+        if (seenMin.has(key)) return false;
+        seenMin.add(key);
+        return true;
+      });
 
-    const rawMembers = [];
+    const minMap = new Map(dod.ministries.map((m) => [m.id, m]));
+    const minByCanonicalCode = new Map(
+      ministries.map((m) => [getCanonicalMinistryCode(m), m])
+    );
+
+    const profileMap = new Map((profRes.data || []).map((p) => [p.id, p]));
+    const rawMembers = [
+      {
+        assignment_id: 'dod-director',
+        role: 'DIRECTOR',
+        full_name: DOD_DIRECTOR_FULL_NAME,
+        directorate_id: dod.directorate?.id || null,
+        directorate_name: 'Directorate of Development',
+        ministry_id: null,
+        ministry_name: null,
+      },
+    ];
 
     for (const m of assignRes.data || []) {
       const prof = profileMap.get(m.profile_id);
       if (!prof?.full_name) continue;
 
-      if (m.role === 'DIRECTOR') {
-        if (m.directorate_id && !dod.directorateIds.includes(m.directorate_id)) continue;
-        rawMembers.push({
-          assignment_id: m.id,
-          role: 'DIRECTOR',
-          full_name: prof.full_name.trim(),
-          directorate_id: m.directorate_id || dod.directorate?.id || null,
-          directorate_name: dod.directorate?.name || m.directorates?.name || 'Directorate of Development',
-          ministry_id: null,
-          ministry_name: null,
-          hasExplicitDodDir: Boolean(m.directorate_id && dod.directorateIds.includes(m.directorate_id)),
-        });
-      } else if (m.role === 'C_LEVEL' || m.role === 'STAFF') {
+      if (m.role === 'C_LEVEL' || m.role === 'STAFF') {
         if (!m.ministry_id || !dod.ministryIds.includes(m.ministry_id)) continue;
         const normName = normalizeText(prof.full_name);
         if (m.role === 'C_LEVEL' && SHORT_LEGACY_CLEVEL_NAMES.has(normName)) continue;
@@ -411,14 +457,14 @@ export const getLoginOptions = async (req, res, next) => {
           role: m.role,
           full_name: prof.full_name.trim(),
           directorate_id: dod.directorate?.id || null,
-          directorate_name: dod.directorate?.name || 'Directorate of Development',
+          directorate_name: 'Directorate of Development',
           ministry_id: m.ministry_id,
-          ministry_name: minObj?.name || m.ministries?.name || null,
+          ministry_code: getCanonicalMinistryCode(minObj),
+          ministry_name: getCanonicalMinistryName(minObj),
         });
       }
     }
 
-    // Gabungkan data ministry_members untuk memastikan C-Level/Staff DoD tidak ada yang terlewat
     for (const mm of minMembersRes.data || []) {
       if (!dod.ministryIds.includes(mm.ministry_id)) continue;
       const role = mm.is_c_level ? 'C_LEVEL' : 'STAFF';
@@ -430,50 +476,87 @@ export const getLoginOptions = async (req, res, next) => {
         role,
         full_name: mm.member_name.trim(),
         directorate_id: dod.directorate?.id || null,
-        directorate_name: dod.directorate?.name || 'Directorate of Development',
+        directorate_name: 'Directorate of Development',
         ministry_id: mm.ministry_id,
-        ministry_name: minObj?.name || null,
+        ministry_code: getCanonicalMinistryCode(minObj),
+        ministry_name: getCanonicalMinistryName(minObj),
       });
     }
 
-    // Jika ada Director yang eksplisit ditugaskan ke DIR-DEV, saring keluar Director tanpa directorate_id
-    // kecuali Rizwanda Keysha Cahya Putra (Director of Development)
-    const explicitDodDirectors = rawMembers.filter((m) => m.role === 'DIRECTOR' && m.hasExplicitDodDir);
-    const filteredRawMembers = rawMembers.filter((m) => {
-      if (m.role !== 'DIRECTOR') return true;
-      if (explicitDodDirectors.length > 0) return m.hasExplicitDodDir;
-      const key = normalizePersonKey(m.full_name);
-      const hasRizwanda = rawMembers.some(
-        (x) => x.role === 'DIRECTOR' && normalizePersonKey(x.full_name).includes('rizwanda')
-      );
-      return hasRizwanda ? key.includes('rizwanda') : true;
-    });
+    // Pastikan seluruh C-Level & Staff pada roster DoD tersedia
+    for (const seedMin of DOD_SEED_ROSTER.ministries) {
+      const dbMin = minByCanonicalCode.get(seedMin.code);
+      const minId = dbMin?.id || seedMin.code;
+      for (const cName of seedMin.cLevels) {
+        rawMembers.push({
+          assignment_id: `seed-c-${seedMin.code}-${normalizePersonKey(cName)}`,
+          role: 'C_LEVEL',
+          full_name: cName,
+          directorate_id: dod.directorate?.id || null,
+          directorate_name: 'Directorate of Development',
+          ministry_id: minId,
+          ministry_code: seedMin.code,
+          ministry_name: seedMin.name,
+        });
+      }
+      for (const sName of seedMin.staff) {
+        rawMembers.push({
+          assignment_id: `seed-s-${seedMin.code}-${normalizePersonKey(sName)}`,
+          role: 'STAFF',
+          full_name: sName,
+          directorate_id: dod.directorate?.id || null,
+          directorate_name: 'Directorate of Development',
+          ministry_id: minId,
+          ministry_code: seedMin.code,
+          ministry_name: seedMin.name,
+        });
+      }
+    }
 
     const seenMembers = new Set();
-    const members = filteredRawMembers
+    const members = rawMembers
       .filter((m) => {
-        const key = `${m.role}:${m.ministry_id || ''}:${normalizePersonKey(m.full_name)}`;
+        const minKey = m.ministry_code || m.ministry_id || '';
+        const key = `${m.role}:${minKey}:${normalizePersonKey(m.full_name)}`;
         if (seenMembers.has(key)) return false;
         seenMembers.add(key);
         return true;
       })
-      .map(({ hasExplicitDodDir, ...rest }) => rest)
       .sort((a, b) => (a.full_name || '').localeCompare(b.full_name || ''));
 
-    // Deduplikasi ministries, programs, dan committee_members
-    const seenMin = new Set();
-    const ministries = dod.ministries
-      .filter((m) => isDodMinistry(m))
-      .filter((m) => {
-        const key = normalizeText(m.name);
-        if (seenMin.has(key)) return false;
-        seenMin.add(key);
-        return true;
-      });
+    // Gabungkan proker dari DB dan pastikan seluruh proker DoD muncul
+    const rawPrograms = (progRes.data || []).map((p) => {
+      const minObj = minMap.get(p.ministry_id);
+      return {
+        ...p,
+        ministry_code: getCanonicalMinistryCode(minObj),
+        ministry_name: getCanonicalMinistryName(minObj),
+      };
+    });
+
+    for (const seedMin of DOD_SEED_ROSTER.ministries) {
+      const dbMin = minByCanonicalCode.get(seedMin.code);
+      if (!dbMin) continue;
+      for (const pName of seedMin.programs) {
+        const exists = rawPrograms.some(
+          (p) =>
+            p.ministry_id === dbMin.id && normalizeText(p.name) === normalizeText(pName)
+        );
+        if (!exists) {
+          rawPrograms.push({
+            id: `${seedMin.code}:${pName}`,
+            name: pName,
+            ministry_id: dbMin.id,
+            ministry_code: seedMin.code,
+            ministry_name: seedMin.name,
+          });
+        }
+      }
+    }
 
     const seenProg = new Set();
-    const programs = (progRes.data || []).filter((p) => {
-      const key = `${p.ministry_id}:${normalizeText(p.name)}`;
+    const programs = rawPrograms.filter((p) => {
+      const key = `${p.ministry_code || p.ministry_id}:${normalizeText(p.name)}`;
       if (seenProg.has(key)) return false;
       seenProg.add(key);
       return true;
@@ -490,7 +573,9 @@ export const getLoginOptions = async (req, res, next) => {
         return true;
       });
 
-    const directorates = dod.directorate ? [dod.directorate] : [];
+    const directorates = dod.directorate
+      ? [{ ...dod.directorate, name: 'Directorate of Development', code: 'DIR-DEV' }]
+      : [{ id: 'DIR-DEV', code: 'DIR-DEV', name: 'Directorate of Development' }];
 
     return successResponse(res, 'Opsi login berhasil diambil', {
       members,

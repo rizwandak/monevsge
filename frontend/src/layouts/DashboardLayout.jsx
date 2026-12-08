@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Outlet, Link, useLocation } from 'react-router-dom';
+import { Outlet, Link, useLocation, useNavigate } from 'react-router-dom';
 import { AnimatePresence, motion } from 'framer-motion';
 import gsap from 'gsap';
 import { LogOut, RefreshCw, Menu, X, PanelLeftClose, PanelLeftOpen } from 'lucide-react';
@@ -7,7 +7,7 @@ import { useAuth } from '../contexts/AuthContext';
 
 const ROLE_LABELS = {
   ADMIN: 'Admin',
-  DIRECTOR: 'Board of Director',
+  DIRECTOR: 'Director of Development',
   C_LEVEL: 'C-Level',
   STAFF: 'Staff',
   KAPEL: 'Ketua Pelaksana',
@@ -19,6 +19,13 @@ const ROLE_LABELS = {
 export default function DashboardLayout({ title = 'Dashboard', navItems = [] }) {
   const { profile, activeRole, assignments, signOut } = useAuth();
   const location = useLocation();
+  const navigate = useNavigate();
+
+  const handleSignOut = async () => {
+    const wasKapel = activeRole === 'KAPEL' || activeRole === 'WAKAPEL';
+    await signOut();
+    navigate(wasKapel ? '/loginkapel' : '/login', { replace: true });
+  };
   const [mobileOpen, setMobileOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
   const menuTriggerRef = useRef(null);
@@ -202,7 +209,7 @@ export default function DashboardLayout({ title = 'Dashboard', navItems = [] }) 
 
           <button
             type="button"
-            onClick={signOut}
+            onClick={handleSignOut}
             aria-label="Keluar dari sesi"
             title={collapsed ? 'Keluar dari sesi' : undefined}
             className="w-full min-h-11 px-3 py-2.5 rounded-[10px] border border-[#DC2626]/40 bg-[#FEF2F2] hover:bg-[#FEE2E2] text-[#991B1B] text-xs font-semibold flex items-center justify-center gap-2 transition"
@@ -302,7 +309,7 @@ export default function DashboardLayout({ title = 'Dashboard', navItems = [] }) 
 
                 <button
                   type="button"
-                  onClick={signOut}
+                  onClick={handleSignOut}
                   className="w-full min-h-11 px-3 py-2.5 rounded-[10px] border border-[#DC2626]/40 bg-[#FEF2F2] text-[#991B1B] text-xs font-semibold flex items-center justify-center gap-2"
                 >
                   <LogOut aria-hidden="true" className="w-4 h-4" />
