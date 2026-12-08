@@ -7,4 +7,5 @@ export const evaluationService = {
   submitEvaluation: (programId, evaluationType) =>
     api.post(`/evaluations/programs/${programId}/submit`, { evaluation_type: evaluationType }),
   reviewEvaluation: (programId, payload) => api.post(`/evaluations/programs/${programId}/review`, payload),
+  resetAllData: () => api.post('/evaluations/reset'),
 };

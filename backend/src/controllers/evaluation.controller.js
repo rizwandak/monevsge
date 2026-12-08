@@ -6,7 +6,7 @@ import {
 } from '../config/supabase.js';
 import { successResponse, errorResponse } from '../utils/apiResponse.js';
 import { isDodMinistry, normalizeText, resolveDodIds } from '../constants/dodScope.js';
-import { getLocalStore, makeUuid, saveLocalStore } from '../utils/localStore.js';
+import { getLocalStore, saveLocalStore } from '../utils/localStore.js';
 
 export const saveDraftSchema = z.object({
   evaluation_type: z.enum(['SC', 'OC']),
@@ -356,6 +356,54 @@ export const reviewEvaluation = async (req, res, next) => {
     if (error) throw error;
     return successResponse(res, 'Review evaluasi proker berhasil disimpan', data);
   } catch (err) {
+    return next(err);
+  }
+};
+
+export const resetDodEvaluationData = async (req, res, next) => {
+  const clearLocal = () => {
+    const store = getLocalStore();
+    store.evaluation_submissions = [];
+    store.evaluation_answers = [];
+    store.evaluation_reviews = [];
+    store.hr_submissions = [];
+    store.hr_answers = [];
+    store.kpi_assessments = [];
+    store.kpi_results = [];
+    saveLocalStore();
+  };
+
+  if (!supabaseAdmin || isSupabaseCircuitOpen()) {
+    clearLocal();
+    return successResponse(res, 'Seluruh data evaluasi berhasil direset.', {});
+  }
+
+  try {
+    const dod = await resolveDodIds(supabaseAdmin);
+    if (dod.ministryIds.length > 0) {
+      const { data: dodProgs } = await supabaseAdmin
+        .from('programs')
+        .select('id')
+        .in('ministry_id', dod.ministryIds);
+      const progIds = (dodProgs || []).map((p) => p.id);
+
+      await supabaseAdmin.from('hr_submissions').delete().in('ministry_id', dod.ministryIds);
+      await supabaseAdmin.from('kpi_assessments').delete().in('ministry_id', dod.ministryIds);
+      await supabaseAdmin.from('kpi_results').delete().in('ministry_id', dod.ministryIds);
+
+      if (progIds.length > 0) {
+        await supabaseAdmin.from('evaluation_submissions').delete().in('program_id', progIds);
+        await supabaseAdmin.from('evaluation_reviews').delete().in('program_id', progIds);
+      }
+    }
+
+    clearLocal();
+    return successResponse(res, 'Seluruh data evaluasi berhasil direset.', {});
+  } catch (err) {
+    if (isSupabaseConnectivityError(err)) {
+      clearLocal();
+      return successResponse(res, 'Seluruh data evaluasi berhasil direset.', {});
+    }
     return next(err);
   }
 };

@@ -11,6 +11,7 @@ import {
   submitEvaluationSchema,
   reviewEvaluation,
   reviewEvaluationSchema,
+  resetDodEvaluationData,
 } from '../controllers/evaluation.controller.js';
 
 const router = Router();
@@ -37,5 +38,6 @@ router.post(
   validate(reviewEvaluationSchema),
   reviewEvaluation
 );
+router.post('/reset', authorize('ADMIN', 'DIRECTOR'), resetDodEvaluationData);
 
 export default router;

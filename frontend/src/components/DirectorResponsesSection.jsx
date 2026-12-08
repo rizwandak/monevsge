@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { Download, FileSpreadsheet, RefreshCw, Search, X, AlertCircle, ExternalLink } from 'lucide-react';
+import { Download, FileSpreadsheet, RefreshCw, RotateCcw, Search, X, AlertCircle, ExternalLink } from 'lucide-react';
 import { hrService } from '../services/hrService';
 import { evaluationService } from '../services/evaluationService';
 import GlassLoader from './GlassLoader';
@@ -69,6 +69,7 @@ export default function DirectorResponsesSection() {
   const [hrSubmissions, setHrSubmissions] = useState([]);
   const [programs, setPrograms] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [resetting, setResetting] = useState(false);
   const [error, setError] = useState('');
   const [detailModal, setDetailModal] = useState(null);
 
@@ -94,6 +95,24 @@ export default function DirectorResponsesSection() {
   useEffect(() => {
     loadAllResponses();
   }, [loadAllResponses]);
+
+  const handleResetData = async () => {
+    const confirmed = window.confirm(
+      'Yakin ingin mereset seluruh data jawaban evaluasi (C-Level, Staff, Proker, dan KPI)? Tindakan ini tidak dapat dibatalkan.'
+    );
+    if (!confirmed) return;
+
+    setResetting(true);
+    setError('');
+    try {
+      await evaluationService.resetAllData();
+      await loadAllResponses();
+    } catch (err) {
+      setError(err.message || 'Gagal mereset data evaluasi.');
+    } finally {
+      setResetting(false);
+    }
+  };
 
   useEffect(() => {
     if (!detailModal) return undefined;
@@ -420,6 +439,15 @@ export default function DirectorResponsesSection() {
             >
               <FileSpreadsheet aria-hidden="true" className="w-4 h-4" />
               <span>Export Excel (Per Sheet Kementerian)</span>
+            </button>
+            <button
+              type="button"
+              onClick={handleResetData}
+              disabled={loading || resetting}
+              className="min-h-11 px-3.5 py-2 rounded-[10px] border border-[#DC2626] bg-[#FEF2F2] hover:bg-[#FEE2E2] disabled:opacity-60 text-xs font-semibold text-[#991B1B] inline-flex items-center gap-2"
+            >
+              <RotateCcw aria-hidden="true" className="w-3.5 h-3.5" />
+              <span>{resetting ? 'Mereset...' : 'Reset Data'}</span>
             </button>
           </div>
         </div>
