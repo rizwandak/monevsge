@@ -147,11 +147,35 @@ export const isDodDirectorate = (dir) => {
 
 export const isDodMinistry = (min) => Boolean(getCanonicalMinistryCode(min));
 
+import { isSupabaseCircuitOpen, isSupabaseConnectivityError } from '../config/supabase.js';
+
+let cachedDod = null;
+let cachedDodAt = 0;
+const DOD_CACHE_TTL_MS = 5 * 60 * 1000;
+
 export const resolveDodIds = async (supabaseAdmin) => {
-  const [{ data: dirs }, { data: mins }] = await Promise.all([
+  if (!supabaseAdmin || isSupabaseCircuitOpen()) {
+    const err = new Error('SUPABASE_UNREACHABLE_FAST');
+    err.code = 'SUPABASE_UNREACHABLE_FAST';
+    throw err;
+  }
+
+  if (cachedDod && Date.now() - cachedDodAt < DOD_CACHE_TTL_MS) {
+    return cachedDod;
+  }
+
+  const [dirRes, minRes] = await Promise.all([
     supabaseAdmin.from('directorates').select('id, code, name, is_active'),
     supabaseAdmin.from('ministries').select('id, code, name, directorate_id, is_active'),
   ]);
+
+  if (dirRes.error && isSupabaseConnectivityError(dirRes.error)) throw dirRes.error;
+  if (minRes.error && isSupabaseConnectivityError(minRes.error)) throw minRes.error;
+  if (dirRes.error) throw dirRes.error;
+  if (minRes.error) throw minRes.error;
+
+  const dirs = dirRes.data || [];
+  const mins = minRes.data || [];
 
   const dodDirectorates = (dirs || []).filter(isDodDirectorate);
   const dodDirectorateIds = dodDirectorates.map((d) => d.id);
@@ -175,10 +199,13 @@ export const resolveDodIds = async (supabaseAdmin) => {
     (dirs || []).find((d) => dodDirectorateIds.includes(d.id)) ||
     null;
 
-  return {
+  const result = {
     directorate: matchedDir,
     directorateIds: dodDirectorateIds,
     ministries: dodMinistries,
     ministryIds: dodMinistryIds,
   };
+  cachedDod = result;
+  cachedDodAt = Date.now();
+  return result;
 };

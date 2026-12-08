@@ -3,7 +3,6 @@ import { useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import { AlertCircle, Eye, EyeOff } from 'lucide-react';
 import { authService } from '../../services/authService';
-import { supabase } from '../../utils/supabaseClient';
 import { useAuth, ROLE_DASHBOARD_MAP } from '../../contexts/AuthContext';
 import CustomSelect from '../../components/CustomSelect';
 import { getMinistryLogo } from '../../constants/ministryLogos';
@@ -55,32 +54,9 @@ export default function LoginPage() {
         const optRes = await authService.getLoginOptions();
         if (active && optRes?.data && typeof optRes.data === 'object') {
           setApiCatalog(optRes.data);
-          return;
         }
       } catch {
-        // Fallback ke pembacaan langsung Supabase jika endpoint login-options belum merespons
-      }
-
-      if (supabase) {
-        try {
-          const [minRes, memRes] = await Promise.all([
-            supabase.from('ministries').select('id, code, name, directorate_id').eq('is_active', true),
-            supabase.from('ministry_members').select('id, ministry_id, member_name, is_c_level').eq('is_active', true),
-          ]);
-          if (active && (minRes.data?.length || memRes.data?.length)) {
-            const members = (memRes.data || []).map((mm) => ({
-              role: mm.is_c_level ? 'C_LEVEL' : 'STAFF',
-              full_name: mm.member_name,
-              ministry_id: mm.ministry_id,
-            }));
-            setApiCatalog({
-              ministries: minRes.data || [],
-              members,
-            });
-          }
-        } catch {
-          // Gunakan master roster DoD yang terhidratasi
-        }
+        // Gunakan master roster DoD yang terhidratasi tanpa waterfall
       }
     };
 

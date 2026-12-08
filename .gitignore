@@ -18,6 +18,7 @@ backend/.env.local
 dist/
 frontend/dist/
 build/
+backend/data/
 
 # Logs
 logs/

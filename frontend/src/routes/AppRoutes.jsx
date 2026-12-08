@@ -1,3 +1,4 @@
+import { lazy, Suspense } from 'react';
 import { Navigate, Route, Routes } from 'react-router-dom';
 import AuthLayout from '../layouts/AuthLayout';
 import DashboardLayout from '../layouts/DashboardLayout';
@@ -9,17 +10,20 @@ import AuthCallbackPage from '../pages/auth/AuthCallbackPage';
 import SelectRolePage from '../pages/auth/SelectRolePage';
 import UnauthorizedPage from '../pages/auth/UnauthorizedPage';
 import AccountNotRegisteredPage from '../pages/auth/AccountNotRegisteredPage';
-import RoleDashboardPage from '../pages/shared/RoleDashboardPage';
-import ProgramManagementPage from '../pages/director/ProgramManagementPage';
-import UserManagementPage from '../pages/admin/UserManagementPage';
-import ProgramEvaluationListPage from '../pages/shared/ProgramEvaluationListPage';
-import ProgramEvaluationFormPage from '../pages/shared/ProgramEvaluationFormPage';
-import HrEvaluationFormPage from '../pages/shared/HrEvaluationFormPage';
-import KpiAssessmentPage from '../pages/shared/KpiAssessmentPage';
-import LeaderboardPage from '../pages/shared/LeaderboardPage';
+import GlassLoader from '../components/GlassLoader';
+
+const RoleDashboardPage = lazy(() => import('../pages/shared/RoleDashboardPage'));
+const ProgramManagementPage = lazy(() => import('../pages/director/ProgramManagementPage'));
+const UserManagementPage = lazy(() => import('../pages/admin/UserManagementPage'));
+const ProgramEvaluationListPage = lazy(() => import('../pages/shared/ProgramEvaluationListPage'));
+const ProgramEvaluationFormPage = lazy(() => import('../pages/shared/ProgramEvaluationFormPage'));
+const HrEvaluationFormPage = lazy(() => import('../pages/shared/HrEvaluationFormPage'));
+const KpiAssessmentPage = lazy(() => import('../pages/shared/KpiAssessmentPage'));
+const LeaderboardPage = lazy(() => import('../pages/shared/LeaderboardPage'));
 
 export default function AppRoutes() {
   return (
+    <Suspense fallback={<div className="min-h-dvh flex items-center justify-center bg-[#F6F7F4] p-6"><GlassLoader label="Memuat halaman..." /></div>}>
     <Routes>
       <Route element={<AuthLayout />}>
         <Route path="/login" element={<LoginPage />} />
@@ -175,5 +179,6 @@ export default function AppRoutes() {
 
       <Route path="*" element={<Navigate to="/login" replace />} />
     </Routes>
+    </Suspense>
   );
 }

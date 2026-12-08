@@ -1,5 +1,9 @@
 import { z } from 'zod';
-import { supabaseAdmin } from '../config/supabase.js';
+import {
+  supabaseAdmin,
+  isSupabaseCircuitOpen,
+  isSupabaseConnectivityError,
+} from '../config/supabase.js';
 import { successResponse, errorResponse } from '../utils/apiResponse.js';
 import {
   SHORT_LEGACY_CLEVEL_NAMES,
@@ -8,6 +12,7 @@ import {
   normalizeText,
   resolveDodIds,
 } from '../constants/dodScope.js';
+import { getLocalStore, makeUuid, saveLocalStore } from '../utils/localStore.js';
 
 export const saveHrDraftSchema = z.object({
   template_id: z.string().uuid(),
@@ -35,11 +40,30 @@ export const verifyFindingSchema = z.object({
 });
 
 export const getTemplateByType = async (req, res, next) => {
+  const type = req.params.type.toUpperCase();
+  if (!['C_LEVEL', 'STAFF'].includes(type)) {
+    return errorResponse(res, 'Tipe template harus C_LEVEL atau STAFF', [], 400);
+  }
+
+  const getLocalTemplate = () => {
+    const store = getLocalStore();
+    const template = store.hr_templates.find((t) => t.respondent_type === type && t.is_active);
+    if (!template) return errorResponse(res, 'Template evaluasi SDM tidak ditemukan', [], 404);
+    const ministryId = req.query.ministry_id;
+    const targetIsCLevel = type === 'STAFF';
+    const candidates = ministryId
+      ? store.ministry_members.filter(
+          (m) => m.ministry_id === ministryId && m.is_c_level === targetIsCLevel && m.is_active
+        )
+      : [];
+    return successResponse(res, 'Template evaluasi SDM berhasil diambil', { template, candidates });
+  };
+
+  if (!supabaseAdmin || isSupabaseCircuitOpen()) {
+    return getLocalTemplate();
+  }
+
   try {
-    const type = req.params.type.toUpperCase();
-    if (!['C_LEVEL', 'STAFF'].includes(type)) {
-      return errorResponse(res, 'Tipe template harus C_LEVEL atau STAFF', [], 400);
-    }
 
     const { data: templates, error } = await supabaseAdmin
       .from('hr_evaluation_templates')
@@ -94,6 +118,9 @@ export const getTemplateByType = async (req, res, next) => {
       candidates,
     });
   } catch (err) {
+    if (isSupabaseConnectivityError(err)) {
+      return getLocalTemplate();
+    }
     return next(err);
   }
 };
@@ -158,6 +185,9 @@ export const listHrSubmissions = async (req, res, next) => {
 
     return successResponse(res, 'Daftar evaluasi SDM berhasil diambil', enriched);
   } catch (err) {
+    if (isSupabaseConnectivityError(err)) {
+      return getLocalTemplate();
+    }
     return next(err);
   }
 };
@@ -208,6 +238,9 @@ export const saveHrDraft = async (req, res, next) => {
 
     return successResponse(res, 'Draft evaluasi SDM berhasil disimpan', submission);
   } catch (err) {
+    if (isSupabaseConnectivityError(err)) {
+      return getLocalTemplate();
+    }
     return next(err);
   }
 };
@@ -229,6 +262,9 @@ export const submitHrEvaluation = async (req, res, next) => {
     if (!data) return errorResponse(res, 'Submission SDM tidak ditemukan', [], 404);
     return successResponse(res, 'Evaluasi SDM berhasil disubmit', data);
   } catch (err) {
+    if (isSupabaseConnectivityError(err)) {
+      return getLocalTemplate();
+    }
     return next(err);
   }
 };
@@ -243,6 +279,9 @@ export const createInterview = async (req, res, next) => {
     if (error) throw error;
     return successResponse(res, 'Catatan wawancara berhasil disimpan', data, 201);
   } catch (err) {
+    if (isSupabaseConnectivityError(err)) {
+      return getLocalTemplate();
+    }
     return next(err);
   }
 };
@@ -257,6 +296,9 @@ export const createObservation = async (req, res, next) => {
     if (error) throw error;
     return successResponse(res, 'Catatan observasi berhasil disimpan', data, 201);
   } catch (err) {
+    if (isSupabaseConnectivityError(err)) {
+      return getLocalTemplate();
+    }
     return next(err);
   }
 };
@@ -277,6 +319,9 @@ export const verifyFinding = async (req, res, next) => {
     if (!data) return errorResponse(res, 'Temuan tidak ditemukan', [], 404);
     return successResponse(res, 'Status verifikasi temuan diperbarui', data);
   } catch (err) {
+    if (isSupabaseConnectivityError(err)) {
+      return getLocalTemplate();
+    }
     return next(err);
   }
 };

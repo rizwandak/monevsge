@@ -1,7 +1,12 @@
 import { z } from 'zod';
-import { supabaseAdmin } from '../config/supabase.js';
+import {
+  supabaseAdmin,
+  isSupabaseCircuitOpen,
+  isSupabaseConnectivityError,
+} from '../config/supabase.js';
 import { successResponse, errorResponse } from '../utils/apiResponse.js';
 import { isDodMinistry, normalizePersonKey, normalizeText, resolveDodIds } from '../constants/dodScope.js';
+import { getLocalStore } from '../utils/localStore.js';
 
 export const createProgramSchema = z.object({
   directorate_id: z.string().uuid().optional().nullable(),
@@ -41,6 +46,26 @@ export const indicatorSchema = z.object({
 });
 
 export const listPrograms = async (req, res, next) => {
+  const listLocal = () => {
+    const store = getLocalStore();
+    const minMap = new Map(store.ministries.map((m) => [m.id, m]));
+    const dir = store.directorates[0];
+    let progs = store.programs.filter((p) => p.is_active);
+    if (req.query.ministry_id) progs = progs.filter((p) => p.ministry_id === req.query.ministry_id);
+    const data = progs.map((p) => ({
+      ...p,
+      directorates: dir,
+      ministries: minMap.get(p.ministry_id) || null,
+      program_committee_members: store.program_committee_members.filter((c) => c.program_id === p.id),
+      evaluation_submissions: store.evaluation_submissions.filter((s) => s.program_id === p.id),
+    }));
+    return successResponse(res, 'Daftar proker berhasil diambil', data);
+  };
+
+  if (!supabaseAdmin || isSupabaseCircuitOpen()) {
+    return listLocal();
+  }
+
   try {
     const dod = await resolveDodIds(supabaseAdmin);
     if (dod.ministryIds.length === 0) {
@@ -86,6 +111,9 @@ export const listPrograms = async (req, res, next) => {
 
     return successResponse(res, 'Daftar proker berhasil diambil', scoped);
   } catch (err) {
+    if (isSupabaseConnectivityError(err)) {
+      return listLocal();
+    }
     return next(err);
   }
 };

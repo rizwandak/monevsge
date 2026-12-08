@@ -1,14 +1,27 @@
-import { supabaseAdmin } from '../config/supabase.js';
+import {
+  supabaseAdmin,
+  isSupabaseCircuitOpen,
+  isSupabaseConnectivityError,
+} from '../config/supabase.js';
 import { successResponse, errorResponse } from '../utils/apiResponse.js';
 import {
   SHORT_LEGACY_CLEVEL_NAMES,
+  getCanonicalMinistryCode,
+  getCanonicalMinistryName,
   isDodDirectorate,
   isDodMinistry,
   normalizePersonKey,
   normalizeText,
 } from '../constants/dodScope.js';
+import { getLocalStore } from '../utils/localStore.js';
 
 export const getDirectorates = async (req, res, next) => {
+  if (!supabaseAdmin || isSupabaseCircuitOpen()) {
+    const store = getLocalStore();
+    const data = store.directorates.map((d) => ({ ...d, ministries: store.ministries }));
+    return successResponse(res, 'Daftar directorate berhasil diambil', data);
+  }
+
   try {
     const { data, error } = await supabaseAdmin
       .from('directorates')
@@ -25,11 +38,28 @@ export const getDirectorates = async (req, res, next) => {
 
     return successResponse(res, 'Daftar directorate berhasil diambil', scoped);
   } catch (err) {
+    if (isSupabaseConnectivityError(err)) {
+      const store = getLocalStore();
+      return successResponse(
+        res,
+        'Daftar directorate berhasil diambil',
+        store.directorates.map((d) => ({ ...d, ministries: store.ministries }))
+      );
+    }
     return next(err);
   }
 };
 
 export const getMinistries = async (req, res, next) => {
+  if (!supabaseAdmin || isSupabaseCircuitOpen()) {
+    const store = getLocalStore();
+    return successResponse(
+      res,
+      'Daftar ministry berhasil diambil',
+      store.ministries.map((m) => ({ ...m, directorates: store.directorates[0] }))
+    );
+  }
+
   try {
     let query = supabaseAdmin
       .from('ministries')
@@ -46,8 +76,13 @@ export const getMinistries = async (req, res, next) => {
     const seen = new Set();
     const scoped = (data || [])
       .filter(isDodMinistry)
+      .map((m) => ({
+        ...m,
+        code: getCanonicalMinistryCode(m) || m.code,
+        name: getCanonicalMinistryName(m) || m.name,
+      }))
       .filter((m) => {
-        const key = normalizeText(m.name);
+        const key = m.code || normalizeText(m.name);
         if (seen.has(key)) return false;
         seen.add(key);
         return true;
@@ -55,11 +90,30 @@ export const getMinistries = async (req, res, next) => {
 
     return successResponse(res, 'Daftar ministry berhasil diambil', scoped);
   } catch (err) {
+    if (isSupabaseConnectivityError(err)) {
+      const store = getLocalStore();
+      return successResponse(
+        res,
+        'Daftar ministry berhasil diambil',
+        store.ministries.map((m) => ({ ...m, directorates: store.directorates[0] }))
+      );
+    }
     return next(err);
   }
 };
 
 export const getMinistryById = async (req, res, next) => {
+  if (!supabaseAdmin || isSupabaseCircuitOpen()) {
+    const store = getLocalStore();
+    const min = store.ministries.find((m) => m.id === req.params.id);
+    if (!min) return errorResponse(res, 'Ministry tidak ditemukan', [], 404);
+    return successResponse(res, 'Detail ministry berhasil diambil', {
+      ...min,
+      directorates: store.directorates[0],
+      ministry_members: store.ministry_members.filter((mm) => mm.ministry_id === min.id),
+    });
+  }
+
   try {
     const { data, error } = await supabaseAdmin
       .from('ministries')
@@ -87,6 +141,16 @@ export const getMinistryById = async (req, res, next) => {
       ministry_members: members,
     });
   } catch (err) {
+    if (isSupabaseConnectivityError(err)) {
+      const store = getLocalStore();
+      const min = store.ministries.find((m) => m.id === req.params.id);
+      if (!min) return errorResponse(res, 'Ministry tidak ditemukan', [], 404);
+      return successResponse(res, 'Detail ministry berhasil diambil', {
+        ...min,
+        directorates: store.directorates[0],
+        ministry_members: store.ministry_members.filter((mm) => mm.ministry_id === min.id),
+      });
+    }
     return next(err);
   }
 };

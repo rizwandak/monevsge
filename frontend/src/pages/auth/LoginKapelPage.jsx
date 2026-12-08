@@ -2,7 +2,6 @@ import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { AlertCircle } from 'lucide-react';
 import { authService } from '../../services/authService';
-import { supabase } from '../../utils/supabaseClient';
 import { useAuth, ROLE_DASHBOARD_MAP } from '../../contexts/AuthContext';
 import CustomSelect from '../../components/CustomSelect';
 import { getMinistryLogo } from '../../constants/ministryLogos';
@@ -43,32 +42,9 @@ export default function LoginKapelPage() {
         const optRes = await authService.getLoginOptions();
         if (active && optRes?.data && typeof optRes.data === 'object') {
           setApiCatalog(optRes.data);
-          return;
         }
       } catch {
-        // Fallback ke Supabase client jika endpoint login-options belum merespons
-      }
-
-      if (supabase) {
-        try {
-          const [minRes, progRes, ocRes] = await Promise.all([
-            supabase.from('ministries').select('id, code, name').eq('is_active', true),
-            supabase.from('programs').select('id, name, ministry_id').eq('is_active', true).order('name'),
-            supabase
-              .from('program_committee_members')
-              .select('id, program_id, member_name, role_title')
-              .eq('is_active', true),
-          ]);
-          if (active && (minRes.data?.length || progRes.data?.length)) {
-            setApiCatalog({
-              ministries: minRes.data || [],
-              programs: progRes.data || [],
-              committee_members: ocRes.data || [],
-            });
-          }
-        } catch {
-          // Gunakan daftar proker Directorate of Development yang terhidratasi
-        }
+        // Gunakan daftar proker Directorate of Development yang terhidratasi tanpa waterfall
       }
     };
 

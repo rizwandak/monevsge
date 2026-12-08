@@ -1,7 +1,12 @@
 import { z } from 'zod';
-import { supabaseAdmin } from '../config/supabase.js';
+import {
+  supabaseAdmin,
+  isSupabaseCircuitOpen,
+  isSupabaseConnectivityError,
+} from '../config/supabase.js';
 import { successResponse, errorResponse } from '../utils/apiResponse.js';
 import { isDodMinistry, normalizeText, resolveDodIds } from '../constants/dodScope.js';
+import { getLocalStore, makeUuid, saveLocalStore } from '../utils/localStore.js';
 
 export const saveDraftSchema = z.object({
   evaluation_type: z.enum(['SC', 'OC']),
